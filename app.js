@@ -1,9 +1,10 @@
 'use strict';
-/* Was tönt da? Schwiizer Soundquiz – App, Stufe 2: alle Spielmodi und Filter */
+/* Was tönt da? Schwiizer Soundquiz – App, Stufe 3: Rangliste, Favoriten, offline */
 
 const $ = (auswahl, in_ = document) => in_.querySelector(auswahl);
 const $$ = (auswahl, in_ = document) => [...in_.querySelectorAll(auswahl)];
 const app = $('#app');
+const STAND = 3; // so viel muss das Google-Skript können
 const FRAGEN = 10, PUNKTE = 100, MAX_SEKUNDEN = 30;
 const ALTER = [6, 8, 10, 12, 14, 16, 18];
 const STUFEN = ['einfach', 'mittel', 'schwierig'];
@@ -18,43 +19,89 @@ const merke = {
 };
 let ich = merke.hole('ich', null);      // { ausweis, name, admin }
 let toene = merke.hole('toene', []);    // Liste vom Server, ohne Audiodaten
+let favoriten = new Set(merke.hole('favoriten', []));
 
 /* ===== Server ===== */
+let netzDa = navigator.onLine; // auch falsch, wenn zwar Empfang da ist, aber nichts ankommt
 async function server(was, daten = {}) {
   let antwort;
+  const abbruch = new AbortController(), uhr = setTimeout(() => abbruch.abort(), 60000);
   try {
-    const r = await fetch(SERVER, { method: 'POST', body: JSON.stringify({ ...daten, was, ausweis: ich?.ausweis }) });
+    const r = await fetch(SERVER, { method: 'POST', body: JSON.stringify({ ...daten, was, ausweis: ich?.ausweis }), signal: abbruch.signal });
     antwort = await r.json();
+    netzDa = true;
   } catch {
-    throw new Error(navigator.onLine ? 'Der Server antwortet nicht. Bitte nochmals versuchen.' : 'Du bist gerade offline.');
-  }
+    const e = new Error(navigator.onLine ? 'Der Server antwortet nicht. Bitte nochmals versuchen.' : 'Du bist gerade offline.');
+    e.netz = true;
+    netzDa = false;
+    throw e;
+  } finally { clearTimeout(uhr); }
   if (antwort.ok) return antwort;
   if (antwort.abgemeldet && ich) abmelden();
   throw new Error(antwort.meldung || 'Etwas hat nicht geklappt.');
 }
 async function listeHolen() {
+  if (ich.stand >= STAND) await nachreichen();
   const r = await server('liste');
   toene = r.toene;
   merke.setze('toene', toene);
-  ich = { ...ich, name: r.name, admin: r.admin };
+  ich = { ...ich, name: r.name, admin: r.admin, stand: r.stand || 1 };
   merke.setze('ich', ich);
+  if (r.favoriten && !offen().some(o => o.login === ich.name)) {
+    favoriten = new Set(r.favoriten);
+    merke.setze('favoriten', r.favoriten);
+  }
+  nachreichen();
 }
+
+/* Ergebnisse und Favoriten warten auf dem Gerät, bis der Server sie bestätigt hat. */
+const offen = () => merke.hole('offen', []);
+function melde(was, daten) {
+  merke.setze('offen', [...offen(), { nr: crypto.randomUUID(), login: ich.name, was, daten }]);
+  return nachreichen();
+}
+let reicht = null;
+function nachreichen() {
+  return reicht ||= (async () => {
+    while (ich?.stand >= STAND) {
+      const o = offen().find(x => x.login === ich.name);
+      if (!o) break;
+      try { await server(o.was, o.daten); }
+      catch (e) {
+        if (e.netz || !ich) break;
+        o.versuche = (o.versuche || 0) + 1; // nach fünf Ablehnungen gibt die App auf
+        if (o.versuche < 5) { merke.setze('offen', offen().map(x => x.nr === o.nr ? o : x)); break; }
+      }
+      merke.setze('offen', offen().filter(x => x.nr !== o.nr));
+    }
+  })().finally(() => { reicht = null; });
+}
+addEventListener('online', () => { netzDa = true; if (ich) nachreichen(); });
 function abmelden() {
-  ich = null; toene = [];
+  ich = null; toene = []; favoriten = new Set(); aufGeraet.clear();
+  merke.setze('favoriten', []);
   merke.setze('ich', null); merke.setze('toene', []);
   if (window.caches) caches.delete('wtd-toene');
   zeigeLogin();
 }
 
+/* Töne auf dem Gerät */
+const tonAdresse = t => new URL(`ton/${t.id}/${t.ton}`, location.href).href;
+const tonVorrat = () => window.caches ? caches.open('wtd-toene').catch(() => null) : null;
+const aufGeraet = new Set(); // Adressen der gespeicherten Töne
+async function vorratLesen() {
+  const vorrat = await tonVorrat();
+  aufGeraet.clear();
+  for (const k of await vorrat?.keys() || []) aufGeraet.add(k.url);
+}
 /** Lädt einen Ton und behält ihn auf dem Gerät. */
 async function tonHolen(t) {
-  const adresse = new URL(`ton/${t.id}/${t.ton}`, location.href).href;
-  const vorrat = window.caches ? await caches.open('wtd-toene').catch(() => null) : null;
+  const adresse = tonAdresse(t), vorrat = await tonVorrat();
   const da = await vorrat?.match(adresse);
   if (da) return da.blob();
   const { daten } = await server('ton', { id: t.id });
   const blob = new Blob([Uint8Array.from(atob(daten), z => z.charCodeAt(0))], { type: 'audio/mpeg' });
-  await vorrat?.put(adresse, new Response(blob)).catch(() => {});
+  await vorrat?.put(adresse, new Response(blob)).then(() => aufGeraet.add(adresse)).catch(() => {});
   return blob;
 }
 
@@ -63,6 +110,7 @@ const SYMBOL = {
   zurueck: '<path d="M15 5l-7 7 7 7"/>',
   konto: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>',
   spiel: '<path d="M8 5v14l11-7z" fill="currentColor"/>',
+  stern: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.200-.9z"/>',
   stopp: '<path d="M7 7h10v10H7z" fill="currentColor"/>'
 };
 const symbol = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SYMBOL[name]}</svg>`;
@@ -122,7 +170,7 @@ function umschalten(sekunden = 0) {
   if (!spieler.paused) return stoppe();
   hoechstens = sekunden || 0;
   spieler.currentTime = 0;
-  spieler.play().catch(e => { if (e.name !== 'AbortError') hinweis('Der Ton lässt sich nicht abspielen.'); });
+  spieler.play().catch(e => { if (e.name !== 'AbortError') hinweis(e.name === 'NotAllowedError' ? 'Bitte nochmals antippen.' : 'Der Ton lässt sich nicht abspielen.'); });
 }
 for (const was of ['play', 'pause', 'ended']) spieler.addEventListener(was, () => {
   const laeuft = !spieler.paused && !spieler.ended;
@@ -162,18 +210,22 @@ const MODI = [
   { id: 'blitz', name: 'Blitzrunde', text: '10 Geräusche, je 10 Sekunden Zeit', art: 'wahl', gruppe: 'solo', zeit: 10 },
   { id: 'duell', name: 'Duell', text: 'Zu zweit: Wer erkennt es zuerst?', art: 'wahl', gruppe: 'duell' },
   { id: 'team', name: 'Teamduell', text: '2 bis 6 Teams raten abwechselnd', art: 'wahl', gruppe: 'teams' },
-  { id: 'experte', name: 'Expertenmodus', text: 'Du hörst nur eine einzige Sekunde', art: 'wahl', gruppe: 'solo', kurz: 1 },
+  { id: 'experte', name: 'Expertenmodus', text: 'Du hörst nur 3 Sekunden', art: 'wahl', gruppe: 'solo', kurz: 3 },
   { id: 'nostalgie', name: 'Nostalgierunde', text: 'Nur Geräusche vergangener Jahrzehnte', art: 'wahl', gruppe: 'solo', nur: t => VERGANGEN.includes(t.jahrzehnt) },
   { id: 'schwiiz', name: 'Schwiizer Runde', text: 'Nur typisch schweizerische Geräusche', art: 'wahl', gruppe: 'solo', nur: t => t.schweiz },
   { id: 'querbeet', name: 'Querbeet', text: 'Bunt gemischt aus allen Kategorien', art: 'wahl', gruppe: 'solo', alles: true },
   { id: 'party', name: 'Party-Modus', text: 'Alle raten gemeinsam, ohne Vorgaben', art: 'offen', gruppe: 'party' }
 ];
+// In die Rangliste kommen Modi, in denen eine Person allein aus vier Antworten wählt.
+const zaehlt = m => m.gruppe === 'solo' && m.art === 'wahl';
 const GRUPPEN = {
   duell: { titel: 'Wer spielt?', wort: 'Spieler', von: 2, bis: 2 },
   teams: { titel: 'Welche Teams?', wort: 'Team', von: 2, bis: 6 },
   party: { titel: 'Wer rät mit?', wort: 'Spieler', von: 2, bis: 8 }
 };
-const spielbar = () => toene.filter(t => t.ton);
+const mitTon = () => toene.filter(t => t.ton);
+/** Ohne Internet nur, was auf dem Gerät liegt. */
+const spielbar = () => netzDa && navigator.onLine ? mitTon() : mitTon().filter(t => aufGeraet.has(tonAdresse(t)));
 const kategorien = (liste = toene) => [...new Set(liste.map(t => t.kategorie))];
 
 function zeigeStart() {
@@ -181,9 +233,10 @@ function zeigeStart() {
   zeige(`${leiste('Schwiizer Soundquiz', '', `<button class="symbol" data-tu="konto" aria-label="Konto">${symbol('konto')}</button>`)}
     ${welle()}<h1>Was tönt da?</h1><p class="motto">Lose. Rate. Staune.</p>
     ${da.length ? `<div class="modi">${MODI.map(m => `<button class="modus" data-tu="modus" data-id="${m.id}"><b>${m.name}</b><span class="leise">${m.text}</span></button>`).join('')}</div>`
-    : `<div class="karte"><h2>Noch keine Töne</h2><p class="leise">${ich.admin ? 'Lade dein erstes Geräusch hoch, dann kann es losgehen.' : 'Sobald Geräusche hochgeladen sind, kannst du spielen.'}</p></div>`}
+    : `<div class="karte"><h2>Noch keine Töne</h2><p class="leise">${!netzDa || !navigator.onLine ? 'Du bist offline, und auf diesem Gerät sind noch keine Töne gespeichert.' : ich.admin ? 'Lade dein erstes Geräusch hoch, dann kann es losgehen.' : 'Sobald Geräusche hochgeladen sind, kannst du spielen.'}</p></div>`}
+    <div class="wer" style="margin:0 0 14px"><button class="knopf still" data-tu="rang">Rangliste</button><button class="knopf still" data-tu="favoriten">Favoriten</button></div>
     ${ich.admin ? '<button class="knopf still" data-tu="verwalten">Geräusche verwalten</button>' : ''}`,
-  { konto: zeigeKonto, verwalten: () => zeigeVerwaltung(), modus: k => zeigeAuswahl(MODI.find(m => m.id === k.dataset.id)) });
+  { konto: zeigeKonto, rang: zeigeRangliste, favoriten: zeigeFavoriten, verwalten: () => zeigeVerwaltung(), modus: k => zeigeAuswahl(MODI.find(m => m.id === k.dataset.id)) });
 }
 
 /* ===== Auswahl vor dem Spiel ===== */
@@ -201,10 +254,12 @@ function zeigeAuswahl(modus) {
       ${gruppe ? `<fieldset class="karte"><h2>${gruppe.titel}</h2>
         ${gruppe.bis > gruppe.von ? `<label>Anzahl<select name="anzahl">${Array.from({ length: gruppe.bis - gruppe.von + 1 }, (_, i) => i + gruppe.von).map(n => `<option ${n === gemerkt.length ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
         <div id="namen"></div></fieldset>` : ''}
+      ${zaehlt(modus) ? `<div class="karte"><label>Wer spielt? <span class="leise">(für die Rangliste)</span><input name="spieler" maxlength="20" autocomplete="off" value="${sicher(merke.hole('spieler', ich.name))}"></label></div>` : ''}
       <div class="karte">
         <label>Alter<select name="alter">${ALTER.map(a => `<option value="${a}" ${a === wahl.alter ? 'selected' : ''}>${a >= 18 ? 'Erwachsene' : `Alle ${alterText(a)}`}</option>`).join('')}</select></label>
         <fieldset><legend>Schwierigkeit</legend><div class="chips" id="stufen">${STUFEN.map((s, i) => `<label class="chip"><input type="checkbox" value="${i + 1}" ${ohneStufe.has(i + 1) ? '' : 'checked'}>${s}</label>`).join('')}</div></fieldset>
         <fieldset><legend>Generation <span class="leise">(nichts gewählt = alle)</span></legend><div class="chips" id="zeiten">${zeiten.map(z => `<label class="chip"><input type="checkbox" value="${z}" ${nurZeiten.has(z) ? 'checked' : ''}>${z}</label>`).join('')}</div></fieldset>
+        ${favoriten.size ? `<label class="haken"><input type="checkbox" name="nurFavoriten">Nur meine Favoriten</label>` : ''}
       </div>
       ${modus.alles ? '' : '<fieldset class="karte"><div class="reihe"><h2>Kategorien</h2><button type="button" class="knopf still klein" data-tu="alle"></button></div><div id="kategorien"></div></fieldset>'}
       <button class="knopf" data-start></button>
@@ -217,7 +272,7 @@ function zeigeAuswahl(modus) {
   const gewaehlt = () => zeiten.filter(z => nurZeiten.has(z));
   const vorKategorie = () => {
     const z = gewaehlt();
-    return da.filter(t => t.alter <= Number(f.alter.value) && !ohneStufe.has(t.stufe) && (!z.length || z.includes(t.jahrzehnt)));
+    return da.filter(t => t.alter <= Number(f.alter.value) && !ohneStufe.has(t.stufe) && (!z.length || z.includes(t.jahrzehnt)) && (!f.nurFavoriten?.checked || favoriten.has(t.id)));
   };
   const passend = () => vorKategorie().filter(t => modus.alles || !ohne.has(t.kategorie));
   const namenZahl = () => gruppe ? Number(f.anzahl?.value || gruppe.von) : 1;
@@ -254,6 +309,7 @@ function zeigeAuswahl(modus) {
   };
   const umschalt = (menge, wert, an) => { an ? menge.add(wert) : menge.delete(wert); };
   f.alter.onchange = male;
+  if (f.nurFavoriten) f.nurFavoriten.onchange = male;
   $('#stufen').onchange = e => { umschalt(ohneStufe, Number(e.target.value), !e.target.checked); male(); };
   $('#zeiten').onchange = e => { umschalt(nurZeiten, e.target.value, e.target.checked); male(); };
   if (!modus.alles) $('#kategorien').onchange = e => { umschalt(ohne, e.target.value, !e.target.checked); male(); };
@@ -267,7 +323,9 @@ function zeigeAuswahl(modus) {
       namen = eingabe.map((n, i) => n || `${gruppe.wort} ${i + 1}`);
     }
     merke.setze('wahl', { alter: Number(f.alter.value), ohne: [...ohne], ohneStufe: [...ohneStufe], zeiten: [...nurZeiten] });
-    starteSpiel({ modus, liste: passend(), anzahl: fragenZahl(), alter: Number(f.alter.value), namen });
+    const spieler = f.spieler ? f.spieler.value.trim() || ich.name.slice(0, 20) : '';
+    if (spieler) merke.setze('spieler', spieler);
+    starteSpiel({ modus, spieler, liste: passend(), anzahl: fragenZahl(), alter: Number(f.alter.value), namen });
   };
   if (gruppe) maleNamen();
   male();
@@ -323,7 +381,7 @@ function zeigeFrage(spiel) {
   const { modus, namen } = spiel, t = spiel.fragen[spiel.nr], anzahl = spiel.fragen.length;
   const duell = modus.gruppe === 'duell', wahl = modus.art === 'wahl';
   const team = modus.gruppe === 'teams' ? spiel.nr % namen.length : 0;
-  let wer = duell ? -1 : team, fertig = false, gehoert = false, uhr;
+  let wer = duell ? -1 : team, fertig = false, gehoert = false, uhr; // «wer» bekommt die Punkte
 
   zeige(`${leiste(modus.name, zurueckKnopf('Spiel beenden'))}${welle()}
     <div class="karte">
@@ -335,6 +393,7 @@ function zeigeFrage(spiel) {
       <p class="mitte leise" id="stand" aria-live="off">Ton wird geladen …</p>
       ${modus.zeit ? '<div class="fortschritt zeit"><i style="width:100%"></i></div>' : ''}
       <button class="knopf still" data-tu="nochmals" hidden>Nochmals laden</button>
+      <button class="knopf text" data-tu="ueberspringen" hidden>Frage überspringen</button>
       ${duell ? `<div class="buzzer">${namen.map((n, i) => `<button class="buzz b${i}" data-tu="buzz" data-wer="${i}" disabled>${sicher(n)}</button>`).join('')}</div>` : ''}
       <h2 class="mitte" id="frage">${duell ? 'Wer es erkennt, drückt!' : 'Erkennst du das Geräusch?'}</h2>
       ${wahl ? `<div class="antworten" ${duell ? 'hidden' : ''}>${antwortenZu(t, spiel.alter).map((a, i) => `<button class="antwort" data-tu="antwort" disabled><b>${'ABCD'[i]}</b><span>${sicher(a)}</span><span></span></button>`).join('')}</div>` : ''}
@@ -345,6 +404,12 @@ function zeigeFrage(spiel) {
     </div>`, {
     zurueck: () => { if (confirm('Spiel beenden?')) zeigeStart(); },
     nochmals: bereite,
+    ueberspringen: () => {
+      spiel.fragen.splice(spiel.nr, 1);
+      if (!spiel.fragen.length) { hinweis('Kein Ton konnte geladen werden.'); return zeigeStart(); }
+      spiel.nr < spiel.fragen.length ? zeigeFrage(spiel) : zeigeErgebnis(spiel);
+    },
+    stern: k => { sternSchalten(t); k.outerHTML = sternKnopf(t); },
     spielen: () => {
       if (!gehoert) {
         gehoert = true;
@@ -371,20 +436,20 @@ function zeigeFrage(spiel) {
   const meine = ansicht;
 
   async function bereite() {
-    $('[data-tu=nochmals]').hidden = true;
+    $('[data-tu=nochmals]').hidden = $('[data-tu=ueberspringen]').hidden = true;
     $('#stand').textContent = 'Ton wird geladen …';
     try {
       const blob = await lade(spiel, t);
       if (ansicht !== meine) return;
       lege(blob);
       $('.abspielen').disabled = false;
-      $('#stand').textContent = modus.kurz ? 'Antippen · nur 1 Sekunde' : modus.zeit ? `Antippen, dann läuft die Zeit: ${modus.zeit} Sekunden` : `Antippen zum Abspielen · ${zeit(Math.round(t.dauer))}`;
+      $('#stand').textContent = modus.kurz ? `Antippen · nur ${modus.kurz} Sekunden` : modus.zeit ? `Antippen, dann läuft die Zeit: ${modus.zeit} Sekunden` : `Antippen zum Abspielen · ${zeit(Math.round(t.dauer))}`;
       const naechste = spiel.fragen[spiel.nr + 1];
       if (naechste) lade(spiel, naechste).catch(() => {});
     } catch (e) {
       if (ansicht !== meine) return;
       $('#stand').textContent = e.message;
-      $('[data-tu=nochmals]').hidden = false;
+      $('[data-tu=nochmals]').hidden = $('[data-tu=ueberspringen]').hidden = false;
     }
   }
   function starteUhr() {
@@ -443,6 +508,7 @@ function zeigeFrage(spiel) {
     if (modus.zeit) $('#stand').textContent = 'Antippen zum Nachhören';
     if (modus.kurz) $('#stand').textContent = 'Antippen für das ganze Geräusch';
     zeigeLoesung(titel);
+    $('#loesung').insertAdjacentHTML('beforeend', sternKnopf(t));
     if (namen) $('#staende').innerHTML = punkteText(spiel); else $('#punkte').textContent = spiel.punkte[0];
     merke.setze('gehoert', [...new Set([...merke.hole('gehoert', []), t.id])]);
     const weiter = $('[data-tu=weiter]');
@@ -454,6 +520,7 @@ function zeigeFrage(spiel) {
 
 function zeigeErgebnis(spiel) {
   const n = spiel.fragen.length;
+  if (zaehlt(spiel.modus)) melde('spiel', { id: crypto.randomUUID(), datum: new Date().toISOString(), spieler: spiel.spieler, modus: spiel.modus.id, richtig: spiel.punkte[0] / PUNKTE, fragen: n });
   let inhalt;
   if (spiel.namen) {
     const rang = spiel.namen.map((name, i) => ({ name, punkte: spiel.punkte[i] })).sort((a, b) => b.punkte - a.punkte);
@@ -468,8 +535,74 @@ function zeigeErgebnis(spiel) {
   zeige(`${leiste(spiel.modus.name)}${welle()}
     <div class="karte mitte">${inhalt}
       <button class="knopf" data-tu="nochmals">Nochmals spielen</button>
+      ${zaehlt(spiel.modus) ? '<button class="knopf still" data-tu="rang">Rangliste</button>' : ''}
       <button class="knopf still" data-tu="start">Zu den Spielmodi</button>
-    </div>`, { nochmals: () => starteSpiel(spiel), start: zeigeStart });
+    </div>`, { nochmals: () => starteSpiel(spiel), start: zeigeStart, rang: zeigeRangliste });
+}
+
+/* ===== Favoriten ===== */
+const sternKnopf = t => `<button type="button" class="knopf still klein fav ${favoriten.has(t.id) ? 'an' : ''}" data-tu="stern" data-id="${sicher(t.id)}" aria-pressed="${favoriten.has(t.id)}">${symbol('stern')}${favoriten.has(t.id) ? 'Favorit' : 'Als Favorit merken'}</button>`;
+function sternSchalten(t) {
+  const an = !favoriten.has(t.id);
+  an ? favoriten.add(t.id) : favoriten.delete(t.id);
+  merke.setze('favoriten', [...favoriten]);
+  melde('favorit', { id: t.id, an });
+}
+function zeigeFavoriten() {
+  const liste = mitTon().filter(t => favoriten.has(t.id));
+  const finde = k => toene.find(t => t.id === k.dataset.id);
+  zeige(`${leiste('Favoriten', zurueckKnopf())}
+    ${liste.length ? `<div class="karte"><p class="leise">Antippen zum Anhören. Beim Spielen kannst du «Nur meine Favoriten» wählen.</p><div class="liste">${liste.map(t => `<div class="eintrag"><button class="hoer" data-tu="hoeren" data-id="${sicher(t.id)}">${sicher(t.name)}<br><span class="leise">${sicher(t.kategorie)}</span></button><button class="symbol fav an" data-tu="weg" data-id="${sicher(t.id)}" aria-label="${sicher(t.name)} aus den Favoriten entfernen">${symbol('stern')}</button></div>`).join('')}</div></div>`
+    : '<div class="karte"><h2>Noch keine Favoriten</h2><p class="leise">Nach jeder Auflösung kannst du ein Geräusch mit dem Stern merken.</p></div>'}`, {
+    zurueck: zeigeStart,
+    weg: k => { sternSchalten(finde(k)); zeigeFavoriten(); },
+    hoeren: async k => {
+      if (!spieler.paused) { stoppe(); if (laeuft === k.dataset.id) return; }
+      const meine = ansicht, id = laeuft = k.dataset.id;
+      try { const b = await tonHolen(finde(k)); if (meine === ansicht && laeuft === id) { lege(b); umschalten(); } }
+      catch (e) { hinweis(e.message); }
+    }
+  });
+  let laeuft = '';
+}
+
+/* ===== Rangliste ===== */
+async function zeigeRangliste() {
+  zeige(`${leiste('Rangliste', zurueckKnopf())}<div id="rang"><p class="mitte leise">Wird geladen …</p></div>`, { zurueck: zeigeStart });
+  const meine = ansicht;
+  let eintraege, alt = false;
+  try {
+    if (!(ich.stand >= STAND)) throw new Error('Für die Rangliste braucht es das neue Google-Skript.');
+    await nachreichen();
+    ({ eintraege } = await server('rangliste'));
+    merke.setze('rangliste', eintraege);
+  } catch (e) {
+    eintraege = e.netz && merke.hole('rangliste', null); alt = true;
+    if (meine === ansicht && !eintraege) $('#rang').innerHTML = `<div class="karte"><p>${sicher(e.message)}</p></div>`;
+  }
+  if (meine !== ansicht || !eintraege) return;
+  if (!eintraege.length) { $('#rang').innerHTML = '<div class="karte"><h2>Noch keine Ergebnisse</h2><p class="leise">Spiele eine Runde, zum Beispiel Klassisch.</p></div>'; return; }
+  const leute = new Map();
+  for (const e of eintraege) {
+    const k = e.spieler.toLowerCase(), p = leute.get(k) || { name: e.spieler, k, richtig: 0, fragen: 0, spiele: 0 };
+    p.richtig += e.richtig; p.fragen += e.fragen; p.spiele += e.spiele;
+    leute.set(k, p);
+  }
+  const rang = [...leute.values()].sort((a, b) => b.richtig - a.richtig || a.fragen - b.fragen);
+  const besser = (a, b) => !b || a[0] / a[1] > b[0] / b[1] || (a[0] / a[1] === b[0] / b[1] && a[1] > b[1]);
+  $('#rang').innerHTML = `${alt ? '<p class="mitte leise">Du bist offline. Das ist der letzte bekannte Stand.</p>' : ''}
+    <div class="karte"><h2>Familienrangliste</h2><div class="liste">${rang.map(p => `<div class="eintrag"><span>${1 + rang.filter(x => x.richtig > p.richtig).length}. ${sicher(p.name)}<br><span class="leise">${p.spiele} ${p.spiele === 1 ? 'Spiel' : 'Spiele'} · ${Math.round(p.richtig / p.fragen * 100)} % richtig</span></span><b>${p.richtig * PUNKTE}</b></div>`).join('')}</div></div>
+    <div class="karte"><h2>Rekorde</h2><label>Anzeigen<select id="wessen"><option value="">Ganze Familie</option>${rang.map(p => `<option value="${sicher(p.k)}">${sicher(p.name)}</option>`).join('')}</select></label><div class="liste" id="rekorde"></div><p class="leise">Es zählen Spiele mit mindestens 5 Fragen.</p></div>`;
+  const male = () => {
+    const wer = $('#wessen').value;
+    $('#rekorde').innerHTML = MODI.filter(zaehlt).map(m => {
+      let best = null;
+      for (const e of eintraege) if (e.modus === m.id && e.best && (!wer || e.spieler.toLowerCase() === wer) && besser(e.best, best?.best)) best = e;
+      return `<div class="eintrag"><span>${m.name}${best && !wer ? `<br><span class="leise">${sicher(best.spieler)}</span>` : ''}</span><b>${best ? `${best.best[0]} von ${best.best[1]}` : '–'}</b></div>`;
+    }).join('');
+  };
+  $('#wessen').onchange = male;
+  male();
 }
 
 /* ===== Verwaltung ===== */
@@ -480,7 +613,7 @@ function zeigeVerwaltung(suche = '', filter = 'alle') {
     <div class="karte" style="margin-top:14px">
       <label>Suchen<input id="suche" type="search" value="${sicher(suche)}" placeholder="z. B. Alphorn"></label>
       <label>Anzeigen<select id="filter"><option value="alle">Alle</option><option value="ohne">Ohne Ton</option><option value="mit">Mit Ton</option></select></label>
-      <p class="leise">${spielbar().length} von ${toene.length} Geräuschen haben einen Ton.</p>
+      <p class="leise">${mitTon().length} von ${toene.length} Geräuschen haben einen Ton.</p>
     </div>
     <div id="liste"></div>`, {
     zurueck: zeigeStart,
@@ -654,10 +787,20 @@ const ladeMp3Teil = () => mp3Teil ||= new Promise((ja, nein) => {
 });
 
 /* ===== Konto ===== */
+
+/** Entfernt Töne, die inzwischen gelöscht oder ersetzt wurden. */
+async function vorratAufraeumen() {
+  await vorratLesen();
+  const gueltig = new Set(mitTon().map(tonAdresse)), vorrat = await tonVorrat();
+  for (const a of [...aufGeraet]) if (!gueltig.has(a)) { await vorrat.delete(a); aufGeraet.delete(a); }
+}
 function zeigeKonto() {
   zeige(`${leiste('Konto', zurueckKnopf())}
     <div class="karte"><h2>${sicher(ich.name)}</h2><p class="leise">${ich.admin ? 'Du verwaltest Geräusche und Logins.' : 'Viel Spass beim Spielen!'}</p>
       <button class="knopf still" data-tu="raus">Abmelden</button></div>
+    ${ich.admin && !(ich.stand >= STAND) ? '<div class="karte"><h2>Google-Skript aktualisieren</h2><p>Rangliste und Favoriten werden erst gespeichert, wenn in Apps Script der neue Code bereitgestellt ist.</p></div>' : ''}
+    <div class="karte"><h2>Ohne Internet spielen</h2><p class="leise" id="offlineStand">Wird geprüft …</p>
+      <button class="knopf still" data-tu="alleLaden" hidden>Alle Töne laden</button></div>
     ${ich.admin ? `<div class="karte"><h2>Familie</h2><div class="liste" id="logins"><p class="leise">Wird geladen …</p></div></div>
     <form class="karte" id="neu"><h2>Neues Login</h2>
       <label>Name<input name="name" maxlength="30" autocomplete="off" required></label>
@@ -668,7 +811,22 @@ function zeigeKonto() {
       <label>Neues Passwort <span class="leise">(mindestens 8 Zeichen)</span><input name="neu" type="password" minlength="8" autocomplete="new-password" required></label>
       <button class="knopf still">Passwort ändern</button></form>`, {
     zurueck: zeigeStart,
-    raus: abmelden,
+    raus: () => { if (!offen().length || confirm('Einige Ergebnisse sind noch nicht übertragen. Sie bleiben auf diesem Gerät, bis du dich wieder anmeldest. Trotzdem abmelden?')) abmelden(); },
+    alleLaden: async k => {
+      k.disabled = true;
+      navigator.storage?.persist?.().catch(() => {});
+      const warten = mitTon().filter(t => !aufGeraet.has(tonAdresse(t)));
+      let fehler = null;
+      await Promise.all([1, 2, 3].map(async () => {
+        while (warten.length && !fehler) {
+          try { await tonHolen(warten.shift()); } catch (e) { fehler = e; }
+          if (meine === ansicht) offlineStand();
+        }
+      }));
+      if (meine !== ansicht) return;
+      k.disabled = false;
+      hinweis(fehler ? fehler.message : 'Alle Töne sind auf diesem Gerät.');
+    },
     sperren: k => arbeite(k, '…', async () => { await server('loginAktiv', { name: k.dataset.name, aktiv: k.dataset.aktiv !== 'ja' }); await logins(); }),
     neuesPasswort: k => {
       const passwort = prompt(`Neues Passwort für ${k.dataset.name} (mindestens 8 Zeichen):`);
@@ -676,6 +834,12 @@ function zeigeKonto() {
     }
   });
   const meine = ansicht;
+  function offlineStand() {
+    const alle = mitTon(), da = alle.filter(t => aufGeraet.has(tonAdresse(t))).length;
+    $('#offlineStand').textContent = !alle.length ? 'Es gibt noch keine Töne.' : da === alle.length ? `Alle ${da} Töne sind auf diesem Gerät. Du kannst ohne Internet spielen.` : `${da} von ${alle.length} Tönen sind auf diesem Gerät. Lade die übrigen, solange du WLAN hast.`;
+    $('[data-tu=alleLaden]').hidden = da === alle.length;
+  }
+  vorratAufraeumen().then(() => { if (meine === ansicht) offlineStand(); });
   async function logins() {
     const r = await server('logins');
     if (meine !== ansicht) return;
@@ -708,8 +872,11 @@ if (!/^https?:\/\/.+/.test(SERVER)) {
 } else if (!ich) {
   zeigeLogin();
 } else {
-  zeigeStart();
-  const anfang = ansicht, vorher = JSON.stringify([toene, ich]);
-  listeHolen().then(() => { if (ansicht === anfang && JSON.stringify([toene, ich]) !== vorher) zeigeStart(); }).catch(() => {});
+  vorratLesen().catch(() => {}).then(() => {
+    zeigeStart();
+    const anfang = ansicht, vorher = JSON.stringify([toene, ich]);
+    listeHolen().then(() => { if (ansicht === anfang && JSON.stringify([toene, ich]) !== vorher) zeigeStart(); })
+      .catch(e => { if (e.netz && ansicht === anfang) zeigeStart(); });
+  });
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
