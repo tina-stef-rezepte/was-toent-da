@@ -116,3 +116,14 @@ form > fieldset.karte { margin-top: 14px; }
 /* Startseite */
 .gross { font-size: 2rem; }
 .szene { display: block; width: calc(100% + 32px); margin: -14px -16px 16px; }
+
+/* Stufe 5: mehrere Handys */
+.modus.breit { grid-column: 1 / -1; min-height: 0; border-left-color: var(--gelb); }
+.code { text-align: center; font-size: 3.6rem; font-weight: 750; line-height: 1; letter-spacing: .14em; text-indent: .14em; }
+input.codefeld:not([type=checkbox]) { font-size: 1.8rem; letter-spacing: .3em; text-align: center; }
+#leute { justify-content: center; }
+.abspielen.klein { width: 76px; height: 76px; margin-top: 14px; }
+.abspielen.klein svg { width: 32px; height: 32px; }
+.antwort.gwaehlt { background: #fff; color: #a81f27; border-color: var(--gelb); font-weight: 650; }
+.antwort.gwaehlt b { color: #a81f27; }
+.wer-was { margin-top: 6px; }

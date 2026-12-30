@@ -1,5 +1,5 @@
 'use strict';
-/* Was tönt da? Schwiizer Soundquiz – App, Stufe 3: Rangliste, Favoriten, offline */
+/* Was tönt da? Schwiizer Soundquiz – App, Stufe 5: Spielen mit mehreren Handys */
 
 const $ = (auswahl, in_ = document) => in_.querySelector(auswahl);
 const $$ = (auswahl, in_ = document) => [...in_.querySelectorAll(auswahl)];
@@ -39,6 +39,11 @@ const MELDUNGEN = { // das Google-Skript antwortet auf Hochdeutsch
   'Gerade ist viel los. Bitte nochmals versuchen.': 'Grad isch vil los. Bitte probiers nomal.',
   'Name oder Passwort stimmt nicht.': 'Name oder Passwort stimmt nöd.',
   'Zu diesem Geräusch gibt es noch keinen Ton.': 'Zu dem Grüüsch gits no kein Ton.',
+  'Dieses Spiel gibt es nicht. Stimmt der Code?': 'Das Spil gits nöd. Stimmt de Code?',
+  'Dieses Spiel läuft schon.': 'Das Spil lauft scho.',
+  'Dieses Spiel ist schon voll.': 'Das Spil isch scho voll.',
+  'Du bist in diesem Spiel nicht dabei.': 'Du bisch i dem Spil nöd debii.',
+  'Zu spät, die Frage ist schon aufgelöst.': 'Z spaat, d Frag isch scho uufglöst.',
   'Zu viele Fehlversuche. Bitte in 15 Minuten nochmals versuchen.': 'Z vil Fählversüech. Bitte probiers i 15 Minute nomal.'
 };
 let netzDa = navigator.onLine; // auch falsch, wenn zwar Empfang da ist, aber nichts ankommt
@@ -97,6 +102,7 @@ function nachreichen() {
 }
 addEventListener('online', () => { netzDa = true; if (ich) nachreichen(); });
 function abmelden() {
+  if (live) beendeLive(live);
   ich = null; toene = []; favoriten = new Set(); aufGeraet.clear();
   merke.setze('favoriten', []);
   merke.setze('ich', null); merke.setze('toene', []);
@@ -174,9 +180,11 @@ function hinweis(text) {
 
 /** Baut eine Ansicht auf. «tu» ordnet den Knöpfen mit data-tu ihre Funktion zu. */
 let ansicht = 0;
+let weiterspielen = false; // Ton beim Wechsel der Ansicht nicht anhalten
 function zeige(html, tu = {}) {
   ansicht++;
-  stoppe(); vorschauStopp();
+  if (!weiterspielen) stoppe();
+  vorschauStopp();
   app.innerHTML = html;
   scrollTo(0, 0);
   app.onclick = e => {
@@ -273,11 +281,11 @@ function zeigeStart() {
   zeige(`${leiste('Schwiizer Soundquiz', '', `<button class="symbol" data-tu="konto" aria-label="Konto">${symbol('konto')}</button>`)}
     ${welle()}<h1 class="gross">Was tönt da?</h1><p class="motto">Tina &amp; Stef's Party-App</p>
     ${SZENE}
-    ${da.length ? `<div class="modi">${MODI.map(m => `<button class="modus" data-tu="modus" data-id="${m.id}"><b>${m.name}</b><span class="leise">${m.text}</span></button>`).join('')}</div>`
+    ${da.length ? `<div class="modi">${MODI.map(m => `<button class="modus" data-tu="modus" data-id="${m.id}"><b>${m.name}</b><span class="leise">${m.text}</span></button>`).join('')}<button class="modus breit" data-tu="live"><b>${LIVE.name}</b><span class="leise">${LIVE.text}</span></button></div>`
     : `<div class="karte"><h2>No kei Tön</h2><p class="leise">${!netzDa || !navigator.onLine ? 'Du bisch offline, und uf dem Grät sind no kei Tön gspicheret.' : ich.admin ? 'Lad dis erschte Grüüsch ue, dänn chas losgah.' : 'Sobald Grüüsch da sind, chasch spile.'}</p></div>`}
     <div class="wer" style="margin:0 0 14px"><button class="knopf still" data-tu="rang">Ranglischte</button><button class="knopf still" data-tu="favoriten">Favorite</button></div>
     ${ich.admin ? '<button class="knopf still" data-tu="verwalten">Grüüsch verwalte</button>' : ''}`,
-  { konto: zeigeKonto, rang: zeigeRangliste, favoriten: zeigeFavoriten, verwalten: () => zeigeVerwaltung(), modus: k => zeigeAuswahl(MODI.find(m => m.id === k.dataset.id)) });
+  { konto: zeigeKonto, live: zeigeLive, rang: zeigeRangliste, favoriten: zeigeFavoriten, verwalten: () => zeigeVerwaltung(), modus: k => zeigeAuswahl(MODI.find(m => m.id === k.dataset.id)) });
 }
 
 /* ===== Auswahl vor dem Spiel ===== */
@@ -295,7 +303,7 @@ function zeigeAuswahl(modus) {
       ${gruppe ? `<fieldset class="karte"><h2>${gruppe.titel}</h2>
         ${gruppe.bis > gruppe.von ? `<label>Aazahl<select name="anzahl">${Array.from({ length: gruppe.bis - gruppe.von + 1 }, (_, i) => i + gruppe.von).map(n => `<option ${n === gemerkt.length ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
         <div id="namen"></div></fieldset>` : ''}
-      ${zaehlt(modus) ? `<div class="karte"><label>Wer spilt? <span class="leise">(für d Ranglischte)</span><input name="spieler" maxlength="20" autocomplete="off" value="${sicher(merke.hole('spieler', ich.name))}"></label></div>` : ''}
+      ${zaehlt(modus) || modus === LIVE ? `<div class="karte"><label>${modus === LIVE ? 'Din Name' : 'Wer spilt? <span class="leise">(für d Ranglischte)</span>'}<input name="spieler" maxlength="20" autocomplete="off" value="${sicher(merke.hole('spieler', ich.name))}"></label></div>` : ''}
       <div class="karte">
         <label>Alter<select name="alter">${ALTER.map(a => `<option value="${a}" ${a === wahl.alter ? 'selected' : ''}>${a >= 18 ? 'Erwachseni' : `Alli ${alterText(a)}`}</option>`).join('')}</select></label>
         <fieldset><legend>Schwirigkeit</legend><div class="chips" id="stufen">${STUFEN.map((s, i) => `<label class="chip"><input type="checkbox" value="${i + 1}" ${ohneStufe.has(i + 1) ? '' : 'checked'}>${s}</label>`).join('')}</div></fieldset>
@@ -305,7 +313,7 @@ function zeigeAuswahl(modus) {
       ${modus.alles ? '' : '<fieldset class="karte"><div class="reihe"><h2>Kategorie</h2><button type="button" class="knopf still klein" data-tu="alle"></button></div><div id="kategorien"></div></fieldset>'}
       <button class="knopf" data-start></button>
     </form>`, {
-    zurueck: zeigeStart,
+    zurueck: modus === LIVE ? zeigeLive : zeigeStart,
     alle: () => { const k = kategorien(da); k.some(x => ohne.has(x)) ? k.forEach(x => ohne.delete(x)) : k.forEach(x => ohne.add(x)); male(); }
   });
 
@@ -327,7 +335,7 @@ function zeigeAuswahl(modus) {
   const zaehle = () => {
     const n = fragenZahl(), knopf = $('[data-start]');
     knopf.disabled = !n;
-    knopf.textContent = n ? `Spil starte (${n} ${n === 1 ? 'Frag' : 'Frage'})` : passend().length ? 'Z wenig Grüüsch für so vil Teams' : 'Kei passendi Grüüsch';
+    knopf.textContent = n ? `Spil starte (${n} ${n === 1 ? 'Frag' : 'Frage'})`.replace('Spil starte', modus === LIVE ? 'Spil eröffne' : 'Spil starte') : passend().length ? 'Z wenig Grüüsch für so vil Teams' : 'Kei passendi Grüüsch';
   };
   const male = () => {
     if (!modus.alles) {
@@ -366,7 +374,9 @@ function zeigeAuswahl(modus) {
     merke.setze('wahl', { alter: Number(f.alter.value), ohne: [...ohne], ohneStufe: [...ohneStufe], zeiten: [...nurZeiten] });
     const spieler = f.spieler ? f.spieler.value.trim() || ich.name.slice(0, 20) : '';
     if (spieler) merke.setze('spieler', spieler);
-    starteSpiel({ modus, spieler, liste: passend(), anzahl: fragenZahl(), alter: Number(f.alter.value), namen });
+    const auswahl = { modus, spieler, liste: passend(), anzahl: fragenZahl(), alter: Number(f.alter.value), namen };
+    if (modus === LIVE) arbeite($('[data-start]'), 'En Momänt …', () => eroeffneLive(auswahl));
+    else starteSpiel(auswahl);
   };
   if (gruppe) maleNamen();
   male();
@@ -579,6 +589,284 @@ function zeigeErgebnis(spiel) {
       ${zaehlt(spiel.modus) ? '<button class="knopf still" data-tu="rang">Ranglischte</button>' : ''}
       <button class="knopf still" data-tu="start">Zu de Spilmodi</button>
     </div>`, { nochmals: () => starteSpiel(spiel), start: zeigeStart, rang: zeigeRangliste });
+}
+
+/* ===== Spielen mit mehreren Handys =====
+   Ein Handy leitet das Spiel und spielt die Töne ab. Alle holen sich den Stand laufend vom Server. */
+const LIVE = { id: 'handys', name: 'Mit mehrere Handys', text: 'De Ton chunnt us dim Handy, alli tippe uf irem eigete', art: 'wahl', gruppe: 'live' };
+const LIVE_ZEIT = 25, LIVE_GEDULD = 6; // Sekunden zum Antworten, danach Zugabe für langsames Netz
+const LIVE_STAND = 5;
+let live = null;
+function geraetId() {
+  let id = merke.hole('geraet', '');
+  if (!id) merke.setze('geraet', id = crypto.randomUUID());
+  return id;
+}
+const warte = ms => new Promise(ja => setTimeout(ja, ms));
+
+function zeigeLive() {
+  const neu = ich.stand >= LIVE_STAND;
+  zeige(`${leiste(LIVE.name, zurueckKnopf())}${welle()}
+    ${neu ? '' : `<div class="karte"><p>Für das Spil bruuchts s neue Google-Skript.</p></div>`}
+    <div class="karte"><h2>Spil eröffne</h2><p class="leise">Dis Handy spilt d Grüüsch ab und zeigt en Code. Du spilsch sälber au mit.</p>
+      <button class="knopf" data-tu="neu" ${neu && spielbar().length ? '' : 'disabled'}>Neus Spil</button></div>
+    <form class="karte"><h2>Biiträte</h2>
+      <label>Code<input name="code" class="codefeld" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" placeholder="1234" required></label>
+      <label>Din Name<input name="name" maxlength="20" autocomplete="off" value="${sicher(merke.hole('spieler', ich.name))}" required></label>
+      <button class="knopf" ${neu ? '' : 'disabled'}>Mitspile</button></form>`, {
+    zurueck: zeigeStart, neu: () => zeigeAuswahl(LIVE)
+  });
+  const f = $('form'), meine = ansicht;
+  f.onsubmit = e => {
+    e.preventDefault();
+    const name = f.name.value.trim(), code = f.code.value.trim();
+    arbeite($('.knopf', f), 'En Momänt …', async () => {
+      await server('liveBei', { code, geraet: geraetId(), name });
+      if (meine !== ansicht) return;
+      merke.setze('spieler', name);
+      starteLive({ code });
+    });
+  };
+}
+/** Eröffnet ein Spiel mit der getroffenen Auswahl. */
+async function eroeffneLive(auswahl) {
+  const { code } = await server('liveNeu', { geraet: geraetId(), name: auswahl.spieler });
+  starteLive({ code, spiel: { ...auswahl, geladen: new Map() } });
+}
+
+function starteLive({ code, spiel = null }) {
+  const l = live = { code, spiel, leute: [], punkte: [], bild: '', zug: 0, v: '', stand: { phase: 'warten' } };
+  // Bildschirm wach halten, damit niemand mitten im Spiel herausfällt
+  const wach = async () => { if (live === l && !document.hidden) l.wach = await navigator.wakeLock?.request('screen').catch(() => null); };
+  l.sichtbar = wach;
+  document.addEventListener('visibilitychange', wach);
+  wach();
+  maleLive(l);
+  verfolge(l);
+}
+function beendeLive(l) {
+  if (live === l) live = null;
+  clearInterval(l.uhr);
+  document.removeEventListener('visibilitychange', l.sichtbar);
+  l.wach?.release().catch(() => {});
+}
+function verlasseLive(l) {
+  if (l.stand.phase !== 'ende' && !confirm(l.spiel ? 'Spil für alli beände?' : 'Spil verlaa?')) return;
+  beendeLive(l);
+  const basis = { code: l.code, geraet: geraetId() };
+  (l.spiel ? server('liveSetze', { ...basis, zug: l.zug, stand: { phase: 'abbruch' } }) : server('liveWeg', basis)).catch(() => {});
+  zeigeStart();
+}
+
+/** Holt laufend Neuigkeiten, bis das Spiel zu Ende oder verlassen ist. */
+async function verfolge(l) {
+  while (live === l) {
+    try {
+      const r = await server('liveStand', { code: l.code, geraet: geraetId(), v: l.v });
+      if (live !== l) return;
+      netzHinweis(false);
+      if (r.gleich) { await warte(300); continue; }
+      l.v = r.v; l.leute = r.leute; l.ich = r.ich; l.wahl = r.wahl;
+      if (!l.spiel) {
+        if (r.stand.phase === 'abbruch') { beendeLive(l); hinweis('S Spil isch beändet worde.'); return zeigeStart(); }
+        l.stand = r.stand; l.zug = r.zug;
+        if (r.meine !== null) l.meine = { zug: r.zug, wahl: r.meine };
+      }
+      maleLive(l);
+      if (l.spiel) pruefeAlle(l);
+    } catch (e) {
+      if (live !== l) return;
+      if (!e.netz && e.message === MELDUNGEN['Dieses Spiel gibt es nicht. Stimmt der Code?']) { beendeLive(l); hinweis('Das Spil gits nüme.'); return zeigeStart(); }
+      netzHinweis(true);
+      await warte(2000);
+    }
+  }
+}
+const netzHinweis = an => { const n = $('#netz'); if (n) n.hidden = !an; };
+
+/** Die Leitung schickt allen den neuen Stand. */
+async function setze(l, stand) {
+  await server('liveSetze', { code: l.code, geraet: geraetId(), zug: l.zug, stand });
+  l.stand = stand;
+}
+const leitung = l => l.leute[0]?.name || 'd Leitig';
+const aktive = l => l.leute.map((p, i) => ({ ...p, i })).filter(p => !p.weg);
+const meineWahl = l => l.meine?.zug === l.zug ? l.meine.wahl : null;
+
+/** Zeichnet die passende Ansicht, oder frischt nur auf, was sich darin geändert hat. */
+function maleLive(l) {
+  const st = l.stand, bild = `${st.phase}-${l.zug}`;
+  if (l.bild !== bild) {
+    l.bild = bild;
+    clearInterval(l.uhr);
+    ({ warten: liveWarten, bereit: liveBereit, frage: liveFrage, loesung: liveLoesung, ende: liveEnde })[st.phase]?.(l);
+  }
+  const leute = $('#leute');
+  if (leute) leute.innerHTML = aktive(l).map(p => `<span class="marke ${p.i === l.ich ? 'da' : ''}">${sicher(p.name)}</span>`).join('') || '<span class="leise">En Momänt …</span>';
+  const los = $('[data-tu=los]');
+  if (los) { los.disabled = aktive(l).length < 2; los.textContent = los.disabled ? 'Warte uf Mitspilendi …' : `Spil starte (${aktive(l).length} Lüüt)`; }
+  const fertig = $('#fertig');
+  if (fertig && l.leute.length) fertig.textContent = `${aktive(l).filter(p => p.fertig).length} vo ${aktive(l).length} händ gantwortet`;
+}
+const liveRahmen = (l, inhalt, tu = {}) => zeige(`${leiste(`Code ${l.code}`, zurueckKnopf('Spil verlaa'))}${welle()}
+  <p class="mitte leise" id="netz" hidden>Verbindig wird gsuecht …</p><div class="karte">${inhalt}</div>`, { zurueck: () => verlasseLive(l), ...tu });
+const liveKopf = l => `<div class="reihe"><span>Frag ${l.stand.nr} vo ${l.stand.anzahl}</span><span><span class="stern" aria-hidden="true">★</span> ${l.stand.punkte?.[l.ich] || 0} Pünkt</span></div>
+  <div class="fortschritt"><i style="width:${l.stand.nr / l.stand.anzahl * 100}%"></i></div>`;
+
+function liveWarten(l) {
+  liveRahmen(l, l.spiel
+    ? `<h2 class="mitte">De Code für di andere</h2><p class="code">${l.code}</p><p class="mitte leise">Uf em andere Handy: «${LIVE.name}» → «Biiträte»</p><div class="staende" id="leute"></div><button class="knopf" data-tu="los" disabled></button>`
+    : '<h2 class="mitte">Du bisch debii!</h2><p class="mitte leise">Es gaht los, sobald alli da sind.</p><div class="staende" id="leute"></div>',
+  { los: k => arbeite(k, 'En Momänt …', async () => { neueRunde(l); await naechsteFrage(l); }) });
+}
+function neueRunde(l) {
+  l.fragen = ziehe(l.spiel.liste, l.spiel.anzahl);
+  l.nr = 0;
+  l.punkte = l.leute.map(() => 0);
+}
+/** Leitung: nächste Frage ankündigen. Die Antworten gehen erst mit dem Abspielen hinaus. */
+async function naechsteFrage(l) {
+  l.zug++;
+  try { await setze(l, { phase: 'bereit', nr: l.nr + 1, anzahl: l.fragen.length, punkte: l.punkte }); }
+  catch (e) { l.zug--; throw e; }
+  if (live === l) maleLive(l);
+}
+function liveBereit(l) {
+  if (!l.spiel) return liveRahmen(l, `${liveKopf(l)}<h2 class="mitte">Ohre spitze!</h2><p class="mitte leise">${sicher(leitung(l))} spilt s Grüüsch grad ab.</p>`);
+  const t = l.fragen[l.nr];
+  liveRahmen(l, `${liveKopf(l)}
+    <button class="abspielen" data-tu="spielen" aria-label="Grüüsch abspile" disabled>${symbol('spiel')}</button>
+    <p class="mitte leise" id="stand">De Ton wird glade …</p>
+    <button class="knopf still" data-tu="nochmals" hidden>Nomal lade</button>
+    <button class="knopf text" data-tu="ueberspringen" hidden>Frag überspringe</button>
+    <h2 class="mitte">Sind alli parat?</h2>`, {
+    nochmals: bereite,
+    ueberspringen: k => arbeite(k, 'En Momänt …', async () => {
+      l.fragen.splice(l.nr, 1);
+      await (l.nr < l.fragen.length ? naechsteFrage(l) : beendeRunde(l));
+    }),
+    spielen: async k => {
+      if (l.sendet) return umschalten();
+      l.sendet = true;
+      umschalten(); // sofort, sonst verweigert das iPhone den Ton
+      const antworten = antwortenZu(t, l.spiel.alter);
+      try {
+        await setze(l, { phase: 'frage', nr: l.nr + 1, anzahl: l.fragen.length, punkte: l.punkte, antworten });
+        if (live === l) maleLive(l);
+      } catch (e) { stoppe(); hinweis(e.message); }
+      l.sendet = false;
+    }
+  });
+  const meine = ansicht;
+  async function bereite() {
+    $('[data-tu=nochmals]').hidden = $('[data-tu=ueberspringen]').hidden = true;
+    $('#stand').textContent = 'De Ton wird glade …';
+    try {
+      const blob = await lade(l.spiel, t);
+      if (ansicht !== meine) return;
+      lege(blob);
+      $('.abspielen').disabled = false;
+      $('#stand').textContent = `Aatippe zum Lose · ${zeit(Math.round(t.dauer))}`;
+      const naechste = l.fragen[l.nr + 1];
+      if (naechste) lade(l.spiel, naechste).catch(() => {});
+    } catch (e) {
+      if (ansicht !== meine) return;
+      $('#stand').textContent = e.message;
+      $('[data-tu=nochmals]').hidden = $('[data-tu=ueberspringen]').hidden = false;
+    }
+  }
+  bereite();
+}
+
+function liveFrage(l) {
+  const lief = !spieler.paused; // der Ton soll beim Umbau der Seite weiterlaufen
+  const schon = meineWahl(l);
+  weiterspielen = l.spiel && lief;
+  liveRahmen(l, `${liveKopf(l)}
+    ${l.spiel ? `<button class="abspielen klein" data-tu="spielen" aria-label="Grüüsch abspile">${symbol(lief ? 'stopp' : 'spiel')}</button>` : ''}
+    <div class="fortschritt zeit"><i style="width:100%"></i></div>
+    <h2 class="mitte">Kännsch das Grüüsch?</h2>
+    <div class="antworten">${l.stand.antworten.map((a, i) => `<button class="antwort ${schon === i ? 'gwaehlt' : ''}" data-tu="antwort" data-nr="${i}" ${schon === null ? '' : 'disabled'}><b>${'ABCD'[i]}</b><span>${sicher(a)}</span><span></span></button>`).join('')}</div>
+    <p class="mitte leise" id="stand"></p><p class="mitte leise" id="fertig"></p>
+    ${l.spiel ? '<button class="knopf still" data-tu="aufloesen">Jetzt uuflöse</button>' : ''}`, {
+    spielen: () => umschalten(),
+    aufloesen: k => arbeite(k, 'En Momänt …', () => loeseAuf(l)),
+    antwort: async k => {
+      const wahl = Number(k.dataset.nr), zug = l.zug;
+      $$('.antwort').forEach(x => { x.disabled = true; });
+      k.classList.add('gwaehlt');
+      try {
+        await server('liveAntwort', { code: l.code, geraet: geraetId(), zug, wahl });
+        l.meine = { zug, wahl };
+      } catch (e) {
+        if (live !== l || l.zug !== zug || l.stand.phase !== 'frage') return;
+        hinweis(e.message);
+        if (e.netz) { k.classList.remove('gwaehlt'); $$('.antwort').forEach(x => { x.disabled = false; }); }
+      }
+    }
+  });
+  weiterspielen = false;
+  const ende = Date.now() + LIVE_ZEIT * 1000, balken = $('.zeit i');
+  l.uhr = setInterval(() => {
+    const rest = ende - Date.now();
+    balken.style.width = `${Math.max(0, rest) / LIVE_ZEIT / 10}%`;
+    if (rest <= 0) {
+      $('#stand').textContent = 'D Ziit isch ume.';
+      $$('.antwort').forEach(x => { x.disabled = true; });
+      if (!l.spiel) clearInterval(l.uhr);
+      else if (rest < -LIVE_GEDULD * 1000) { clearInterval(l.uhr); loeseAuf(l).catch(e => hinweis(e.message)); }
+    }
+  }, 200);
+}
+/** Leitung: Haben alle geantwortet, kommt die Auflösung von selbst. */
+function pruefeAlle(l) {
+  if (l.stand.phase === 'frage' && l.wahl && aktive(l).length && aktive(l).every(p => l.wahl[p.i] !== null)) loeseAuf(l).catch(e => hinweis(e.message));
+}
+async function loeseAuf(l) {
+  if (l.loest || l.stand.phase !== 'frage') return;
+  l.loest = true;
+  try {
+    const t = l.fragen[l.nr], richtig = l.stand.antworten.indexOf(t.name);
+    const punkte = l.leute.map((p, i) => (l.punkte[i] || 0) + (l.wahl?.[i] === richtig ? PUNKTE : 0));
+    await setze(l, { ...l.stand, phase: 'loesung', punkte, richtig, wahl: l.leute.map((p, i) => l.wahl?.[i] ?? null), wissen: t.wissen });
+    l.punkte = punkte;
+    merke.setze('gehoert', [...new Set([...merke.hole('gehoert', []), t.id])]);
+    if (live === l) maleLive(l);
+  } finally { l.loest = false; }
+}
+function liveLoesung(l) {
+  const st = l.stand, meine = st.wahl[l.ich], letzte = st.nr >= st.anzahl;
+  const wer = i => l.leute.filter((p, n) => st.wahl[n] === i).map(p => `<span class="marke">${sicher(p.name)}</span>`).join('');
+  liveRahmen(l, `${liveKopf(l)}
+    <h2 class="mitte">${meine === st.richtig ? `Genau! +${PUNKTE} Pünkt` : meine === null || meine === undefined ? 'Kei Antwort' : 'Leider nei.'}</h2>
+    <div class="antworten">${st.antworten.map((a, i) => `<div class="antwort ${i === st.richtig ? 'richtig' : i === meine ? 'falsch' : ''}"><b>${'ABCD'[i]}</b><span>${sicher(a)}${wer(i) ? `<span class="staende wer-was">${wer(i)}</span>` : ''}</span><span>${i === st.richtig ? '✓' : ''}</span></div>`).join('')}</div>
+    ${st.wissen ? `<p class="leise">${sicher(st.wissen)}</p>` : ''}
+    ${liveRang(l)}
+    ${l.spiel ? `<button class="knopf still" data-tu="spielen">Nomal lose</button><button class="knopf" data-tu="weiter">${letzte ? 'Zum Ergebnis' : 'Nächschti Frag'}</button>` : `<p class="mitte leise">${sicher(leitung(l))} macht wiiter.</p>`}`, {
+    spielen: () => umschalten(),
+    weiter: k => arbeite(k, 'En Momänt …', async () => {
+      if (letzte) return beendeRunde(l);
+      l.nr++;
+      try { await naechsteFrage(l); } catch (e) { l.nr--; throw e; }
+    })
+  });
+}
+function liveRang(l) {
+  const rang = l.leute.map((p, i) => ({ name: p.name, weg: p.weg, punkte: l.stand.punkte[i] || 0 })).sort((a, b) => b.punkte - a.punkte);
+  return `<div class="liste">${rang.map(p => `<div class="eintrag"><span>${1 + rang.filter(x => x.punkte > p.punkte).length}. ${sicher(p.name)}${p.weg ? ' <span class="leise">(isch gange)</span>' : ''}</span><b>${p.punkte}</b></div>`).join('')}</div>`;
+}
+async function beendeRunde(l) {
+  await setze(l, { phase: 'ende', punkte: l.punkte });
+  if (live === l) maleLive(l);
+}
+function liveEnde(l) {
+  const p = l.stand.punkte, hoch = Math.max(...p), sieger = l.leute.filter((x, i) => p[i] === hoch);
+  liveRahmen(l, `<h2 class="mitte">${!hoch ? 'Das Mal kei Pünkt' : sieger.length > 1 ? 'Unentschide!' : `${sicher(sieger[0].name)} günnt!`}</h2>${liveRang(l)}
+    ${l.spiel ? '<button class="knopf" data-tu="nochmals">Nomal spile</button>' : `<p class="mitte leise">${sicher(leitung(l))} cha nomal e Rundi starte.</p>`}
+    <button class="knopf still" data-tu="fertig">Zu de Spilmodi</button>`, {
+    fertig: () => verlasseLive(l),
+    nochmals: k => arbeite(k, 'En Momänt …', async () => { neueRunde(l); await naechsteFrage(l); })
+  });
 }
 
 /* ===== Favoriten ===== */
@@ -839,7 +1127,7 @@ function zeigeKonto() {
   zeige(`${leiste('Konto', zurueckKnopf())}
     <div class="karte"><h2>${sicher(ich.name)}</h2><p class="leise">${ich.admin ? 'Du verwaltisch Grüüsch und Logins.' : 'Vil Spass bim Spile!'}</p>
       <button class="knopf still" data-tu="raus">Abmälde</button></div>
-    ${ich.admin && !(ich.stand >= STAND) ? '<div class="karte"><h2>Google-Skript aktualisiere</h2><p>Ranglischte und Favorite werded erscht gspicheret, wänn i Apps Script de neu Code bereitgstellt isch.</p></div>' : ''}
+    ${ich.admin && !(ich.stand >= LIVE_STAND) ? '<div class="karte"><h2>Google-Skript aktualisiere</h2><p>S Spile mit mehrere Handys gaht erscht, wänn i Apps Script de neu Code bereitgstellt isch.</p></div>' : ''}
     <div class="karte"><h2>Tön uf dem Grät</h2><p class="leise" id="offlineStand">Wird prüeft …</p>
       <button class="knopf still" data-tu="alleLaden" hidden>Alli Tön lade</button>
       <button class="knopf text" data-tu="toeneWeg" hidden>Tön vom Grät entferne</button></div>
