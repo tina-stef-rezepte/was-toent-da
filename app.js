@@ -1,5 +1,5 @@
 'use strict';
-/* Was tönt da? Schwiizer Soundquiz – App, Stufe 1: Login, Upload, Klassisch */
+/* Was tönt da? Schwiizer Soundquiz – App, Stufe 2: alle Spielmodi und Filter */
 
 const $ = (auswahl, in_ = document) => in_.querySelector(auswahl);
 const $$ = (auswahl, in_ = document) => [...in_.querySelectorAll(auswahl)];
@@ -114,8 +114,13 @@ function lege(blob) {
   spieler.src = blobUrl = URL.createObjectURL(blob);
 }
 function stoppe() { spieler.pause(); }
-function umschalten() {
+let hoechstens = 0; // Sekunden, 0 = ganzes Geräusch
+let endeUhr;
+spieler.addEventListener('playing', () => { clearTimeout(endeUhr); if (hoechstens) endeUhr = setTimeout(stoppe, hoechstens * 1000); });
+spieler.addEventListener('pause', () => clearTimeout(endeUhr));
+function umschalten(sekunden = 0) {
   if (!spieler.paused) return stoppe();
+  hoechstens = sekunden || 0;
   spieler.currentTime = 0;
   spieler.play().catch(e => { if (e.name !== 'AbortError') hinweis('Der Ton lässt sich nicht abspielen.'); });
 }
@@ -148,53 +153,131 @@ function zeigeLogin() {
   };
 }
 
-/* ===== Start und Auswahl ===== */
+/* ===== Spielmodi ===== */
+// art: wahl = vier Antworten, offen = Lösung aufdecken. gruppe: solo, duell, teams, party
+const VERGANGEN = ['70er', '80er', '90er', '2000er'];
+const MODI = [
+  { id: 'klassisch', name: 'Klassisch', text: 'Ein Geräusch und vier Antworten', art: 'wahl', gruppe: 'solo' },
+  { id: 'frei', name: 'Freies Raten', text: 'Anhören, raten und Lösung aufdecken', art: 'offen', gruppe: 'solo' },
+  { id: 'blitz', name: 'Blitzrunde', text: '10 Geräusche, je 10 Sekunden Zeit', art: 'wahl', gruppe: 'solo', zeit: 10 },
+  { id: 'duell', name: 'Duell', text: 'Zu zweit: Wer erkennt es zuerst?', art: 'wahl', gruppe: 'duell' },
+  { id: 'team', name: 'Teamduell', text: '2 bis 6 Teams raten abwechselnd', art: 'wahl', gruppe: 'teams' },
+  { id: 'experte', name: 'Expertenmodus', text: 'Du hörst nur eine einzige Sekunde', art: 'wahl', gruppe: 'solo', kurz: 1 },
+  { id: 'nostalgie', name: 'Nostalgierunde', text: 'Nur Geräusche vergangener Jahrzehnte', art: 'wahl', gruppe: 'solo', nur: t => VERGANGEN.includes(t.jahrzehnt) },
+  { id: 'schwiiz', name: 'Schwiizer Runde', text: 'Nur typisch schweizerische Geräusche', art: 'wahl', gruppe: 'solo', nur: t => t.schweiz },
+  { id: 'querbeet', name: 'Querbeet', text: 'Bunt gemischt aus allen Kategorien', art: 'wahl', gruppe: 'solo', alles: true },
+  { id: 'party', name: 'Party-Modus', text: 'Alle raten gemeinsam, ohne Vorgaben', art: 'offen', gruppe: 'party' }
+];
+const GRUPPEN = {
+  duell: { titel: 'Wer spielt?', wort: 'Spieler', von: 2, bis: 2 },
+  teams: { titel: 'Welche Teams?', wort: 'Team', von: 2, bis: 6 },
+  party: { titel: 'Wer rät mit?', wort: 'Spieler', von: 2, bis: 8 }
+};
 const spielbar = () => toene.filter(t => t.ton);
 const kategorien = (liste = toene) => [...new Set(liste.map(t => t.kategorie))];
 
 function zeigeStart() {
-  const wahl = merke.hole('wahl', { alter: 18, ohne: [] });
   const da = spielbar();
   zeige(`${leiste('Schwiizer Soundquiz', '', `<button class="symbol" data-tu="konto" aria-label="Konto">${symbol('konto')}</button>`)}
     ${welle()}<h1>Was tönt da?</h1><p class="motto">Lose. Rate. Staune.</p>
-    ${da.length ? `<form class="karte">
-      <h2>Klassisch</h2>
-      <p class="leise">Ein Geräusch, vier Antworten, bis zu ${FRAGEN} Fragen.</p>
-      <label>Wer spielt mit?<select name="alter">${ALTER.map(a => `<option value="${a}" ${a === wahl.alter ? 'selected' : ''}>${a >= 18 ? 'Erwachsene' : `Alle ${alterText(a)}`}</option>`).join('')}</select></label>
-      <fieldset><legend>Kategorien</legend><div id="kategorien"></div></fieldset>
-      <button class="knopf" data-start></button>
-    </form>` : `<div class="karte"><h2>Noch keine Töne</h2><p class="leise">${ich.admin ? 'Lade dein erstes Geräusch hoch, dann kann es losgehen.' : 'Sobald Geräusche hochgeladen sind, kannst du spielen.'}</p></div>`}
+    ${da.length ? `<div class="modi">${MODI.map(m => `<button class="modus" data-tu="modus" data-id="${m.id}"><b>${m.name}</b><span class="leise">${m.text}</span></button>`).join('')}</div>`
+    : `<div class="karte"><h2>Noch keine Töne</h2><p class="leise">${ich.admin ? 'Lade dein erstes Geräusch hoch, dann kann es losgehen.' : 'Sobald Geräusche hochgeladen sind, kannst du spielen.'}</p></div>`}
     ${ich.admin ? '<button class="knopf still" data-tu="verwalten">Geräusche verwalten</button>' : ''}`,
-  { konto: zeigeKonto, verwalten: () => zeigeVerwaltung() });
-  if (!da.length) return;
+  { konto: zeigeKonto, verwalten: () => zeigeVerwaltung(), modus: k => zeigeAuswahl(MODI.find(m => m.id === k.dataset.id)) });
+}
+
+/* ===== Auswahl vor dem Spiel ===== */
+function zeigeAuswahl(modus) {
+  const wahl = { alter: 18, ohne: [], ohneStufe: [], zeiten: [], ...merke.hole('wahl', {}) };
+  const da = spielbar().filter(modus.nur || (() => true));
+  const gruppe = GRUPPEN[modus.gruppe];
+  const gemerkt = merke.hole('namen.' + modus.gruppe, []);
+  const zeiten = modus.id === 'nostalgie' ? VERGANGEN : JAHRZEHNTE;
+  const ohne = new Set(wahl.ohne), ohneStufe = new Set(wahl.ohneStufe), nurZeiten = new Set(wahl.zeiten);
+
+  zeige(`${leiste(modus.name, zurueckKnopf())}
+    <form>
+      <p class="mitte leise">${modus.text}</p>
+      ${gruppe ? `<fieldset class="karte"><h2>${gruppe.titel}</h2>
+        ${gruppe.bis > gruppe.von ? `<label>Anzahl<select name="anzahl">${Array.from({ length: gruppe.bis - gruppe.von + 1 }, (_, i) => i + gruppe.von).map(n => `<option ${n === gemerkt.length ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
+        <div id="namen"></div></fieldset>` : ''}
+      <div class="karte">
+        <label>Alter<select name="alter">${ALTER.map(a => `<option value="${a}" ${a === wahl.alter ? 'selected' : ''}>${a >= 18 ? 'Erwachsene' : `Alle ${alterText(a)}`}</option>`).join('')}</select></label>
+        <fieldset><legend>Schwierigkeit</legend><div class="chips" id="stufen">${STUFEN.map((s, i) => `<label class="chip"><input type="checkbox" value="${i + 1}" ${ohneStufe.has(i + 1) ? '' : 'checked'}>${s}</label>`).join('')}</div></fieldset>
+        <fieldset><legend>Generation <span class="leise">(nichts gewählt = alle)</span></legend><div class="chips" id="zeiten">${zeiten.map(z => `<label class="chip"><input type="checkbox" value="${z}" ${nurZeiten.has(z) ? 'checked' : ''}>${z}</label>`).join('')}</div></fieldset>
+      </div>
+      ${modus.alles ? '' : '<fieldset class="karte"><div class="reihe"><h2>Kategorien</h2><button type="button" class="knopf still klein" data-tu="alle"></button></div><div id="kategorien"></div></fieldset>'}
+      <button class="knopf" data-start></button>
+    </form>`, {
+    zurueck: zeigeStart,
+    alle: () => { const k = kategorien(da); k.some(x => ohne.has(x)) ? k.forEach(x => ohne.delete(x)) : k.forEach(x => ohne.add(x)); male(); }
+  });
 
   const f = $('form');
-  let ohne = new Set(wahl.ohne);
-  const passend = () => da.filter(t => t.alter <= Number(f.alter.value) && !ohne.has(t.kategorie));
+  const gewaehlt = () => zeiten.filter(z => nurZeiten.has(z));
+  const vorKategorie = () => {
+    const z = gewaehlt();
+    return da.filter(t => t.alter <= Number(f.alter.value) && !ohneStufe.has(t.stufe) && (!z.length || z.includes(t.jahrzehnt)));
+  };
+  const passend = () => vorKategorie().filter(t => modus.alles || !ohne.has(t.kategorie));
+  const namenZahl = () => gruppe ? Number(f.anzahl?.value || gruppe.von) : 1;
+  /** Beim Teamduell bekommen alle Teams gleich viele Fragen. */
+  const fragenZahl = () => {
+    const n = passend().length;
+    if (modus.gruppe !== 'teams') return Math.min(FRAGEN, n);
+    const teams = namenZahl(), runden = Math.min(Math.ceil(FRAGEN / teams), Math.floor(n / teams));
+    return runden * teams;
+  };
   const zaehle = () => {
-    const n = Math.min(FRAGEN, passend().length), knopf = $('[data-start]');
+    const n = fragenZahl(), knopf = $('[data-start]');
     knopf.disabled = !n;
-    knopf.textContent = n ? `Spiel starten (${n} ${n === 1 ? 'Frage' : 'Fragen'})` : 'Keine passenden Geräusche';
-    merke.setze('wahl', { alter: Number(f.alter.value), ohne: [...ohne] });
+    knopf.textContent = n ? `Spiel starten (${n} ${n === 1 ? 'Frage' : 'Fragen'})` : passend().length ? 'Zu wenige Geräusche für so viele Teams' : 'Keine passenden Geräusche';
   };
   const male = () => {
-    $('#kategorien').innerHTML = kategorien(da).map(k => {
-      const n = da.filter(t => t.kategorie === k && t.alter <= Number(f.alter.value)).length;
-      return `<label class="kategorie ${n ? '' : 'leer'}"><input type="checkbox" value="${sicher(k)}" ${ohne.has(k) ? '' : 'checked'}><span>${sicher(k)}</span><span class="leise">${n}</span></label>`;
-    }).join('');
+    if (!modus.alles) {
+      const liste = vorKategorie(), alle = kategorien(da);
+      $('#kategorien').innerHTML = alle.map(k => {
+        const n = liste.filter(t => t.kategorie === k).length;
+        return `<label class="kategorie ${n ? '' : 'leer'}"><input type="checkbox" value="${sicher(k)}" ${ohne.has(k) ? '' : 'checked'}><span>${sicher(k)}</span><span class="leise">${n}</span></label>`;
+      }).join('') || '<p class="leise">Für diesen Modus gibt es noch keine Töne.</p>';
+      const knopf = $('[data-tu=alle]');
+      knopf.hidden = alle.length < 2;
+      knopf.textContent = alle.some(k => ohne.has(k)) ? 'Alle' : 'Keine';
+    }
     zaehle();
   };
+  const namenLesen = () => $$('#namen input').map(x => x.value.trim());
+  const maleNamen = () => {
+    const bisher = $('#namen').children.length ? namenLesen() : gemerkt;
+    $('#namen').innerHTML = Array.from({ length: namenZahl() }, (_, i) => `<input maxlength="20" autocomplete="off" aria-label="${gruppe.wort} ${i + 1}" placeholder="${gruppe.wort} ${i + 1}" value="${sicher(bisher[i] || '')}">`).join('');
+    zaehle();
+  };
+  const umschalt = (menge, wert, an) => { an ? menge.add(wert) : menge.delete(wert); };
   f.alter.onchange = male;
-  $('#kategorien').onchange = e => { e.target.checked ? ohne.delete(e.target.value) : ohne.add(e.target.value); zaehle(); };
-  f.onsubmit = e => { e.preventDefault(); starteSpiel(passend(), Number(f.alter.value)); };
+  $('#stufen').onchange = e => { umschalt(ohneStufe, Number(e.target.value), !e.target.checked); male(); };
+  $('#zeiten').onchange = e => { umschalt(nurZeiten, e.target.value, e.target.checked); male(); };
+  if (!modus.alles) $('#kategorien').onchange = e => { umschalt(ohne, e.target.value, !e.target.checked); male(); };
+  if (f.anzahl) f.anzahl.onchange = maleNamen;
+  f.onsubmit = e => {
+    e.preventDefault();
+    let namen = null;
+    if (gruppe) {
+      const eingabe = namenLesen();
+      merke.setze('namen.' + modus.gruppe, eingabe);
+      namen = eingabe.map((n, i) => n || `${gruppe.wort} ${i + 1}`);
+    }
+    merke.setze('wahl', { alter: Number(f.alter.value), ohne: [...ohne], ohneStufe: [...ohneStufe], zeiten: [...nurZeiten] });
+    starteSpiel({ modus, liste: passend(), anzahl: fragenZahl(), alter: Number(f.alter.value), namen });
+  };
+  if (gruppe) maleNamen();
   male();
 }
 
-/* ===== Klassisch ===== */
+/* ===== Spiel ===== */
 
 /** Wählt zufällig. Geräusche, die auf diesem Gerät noch nicht dran waren, kommen zuerst. */
 function ziehe(liste, anzahl) {
-  let gehoert = new Set(merke.hole('gehoert', []));
+  const gehoert = new Set(merke.hole('gehoert', []));
   const neu = mische(liste.filter(t => !gehoert.has(t.id)));
   const alt = mische(liste.filter(t => gehoert.has(t.id)));
   if (neu.length <= anzahl) { // alle passenden waren dran: Zählung für diese Auswahl beginnt neu
@@ -218,9 +301,12 @@ function antwortenZu(t, alter) {
   return mische([t.name, ...falsch]);
 }
 
-function starteSpiel(liste, alter) {
-  const spiel = { liste, alter, fragen: ziehe(liste, Math.min(FRAGEN, liste.length)), nr: 0, richtig: 0, geladen: new Map() };
-  zeigeFrage(spiel);
+function starteSpiel(auswahl) {
+  zeigeFrage({
+    ...auswahl,
+    fragen: ziehe(auswahl.liste, auswahl.anzahl), nr: 0, geladen: new Map(),
+    punkte: (auswahl.namen || ['']).map(() => 0) // solo hat genau einen Eintrag
+  });
 }
 function lade(spiel, t) {
   if (!spiel.geladen.has(t.id)) {
@@ -230,28 +316,60 @@ function lade(spiel, t) {
   }
   return spiel.geladen.get(t.id);
 }
+const punkteText = spiel => spiel.namen
+  ? `<div class="staende">${spiel.namen.map((n, i) => `<span class="marke ${spiel.modus.gruppe === 'teams' && i === spiel.nr % spiel.namen.length ? 'da' : ''}">${sicher(n)}: ${spiel.punkte[i]}</span>`).join('')}</div>` : '';
 
 function zeigeFrage(spiel) {
-  const t = spiel.fragen[spiel.nr], anzahl = spiel.fragen.length;
-  zeige(`${leiste('Klassisch', zurueckKnopf('Spiel beenden'))}${welle()}
+  const { modus, namen } = spiel, t = spiel.fragen[spiel.nr], anzahl = spiel.fragen.length;
+  const duell = modus.gruppe === 'duell', wahl = modus.art === 'wahl';
+  const team = modus.gruppe === 'teams' ? spiel.nr % namen.length : 0;
+  let wer = duell ? -1 : team, fertig = false, gehoert = false, uhr;
+
+  zeige(`${leiste(modus.name, zurueckKnopf('Spiel beenden'))}${welle()}
     <div class="karte">
-      <div class="reihe"><span>Frage ${spiel.nr + 1} von ${anzahl}</span><span><span class="stern" aria-hidden="true">★</span> <span id="punkte">${spiel.richtig * PUNKTE}</span> Punkte</span></div>
+      <div class="reihe"><span>Frage ${spiel.nr + 1} von ${anzahl}</span>${namen ? '' : `<span><span class="stern" aria-hidden="true">★</span> <span id="punkte">${spiel.punkte[0]}</span> Punkte</span>`}</div>
+      <div id="staende">${punkteText(spiel)}</div>
       <div class="fortschritt"><i style="width:${(spiel.nr + 1) / anzahl * 100}%"></i></div>
+      ${modus.gruppe === 'teams' ? `<h2 class="mitte">${sicher(namen[team])} ist dran</h2>` : ''}
       <button class="abspielen" data-tu="spielen" aria-label="Geräusch abspielen" disabled>${symbol('spiel')}</button>
-      <p class="mitte leise" id="stand">Ton wird geladen …</p>
+      <p class="mitte leise" id="stand" aria-live="off">Ton wird geladen …</p>
+      ${modus.zeit ? '<div class="fortschritt zeit"><i style="width:100%"></i></div>' : ''}
       <button class="knopf still" data-tu="nochmals" hidden>Nochmals laden</button>
-      <h2 class="mitte">Erkennst du das Geräusch?</h2>
-      <div class="antworten">${antwortenZu(t, spiel.alter).map((a, i) => `<button class="antwort" data-tu="antwort" disabled><b>${'ABCD'[i]}</b><span>${sicher(a)}</span><span></span></button>`).join('')}</div>
+      ${duell ? `<div class="buzzer">${namen.map((n, i) => `<button class="buzz b${i}" data-tu="buzz" data-wer="${i}" disabled>${sicher(n)}</button>`).join('')}</div>` : ''}
+      <h2 class="mitte" id="frage">${duell ? 'Wer es erkennt, drückt!' : 'Erkennst du das Geräusch?'}</h2>
+      ${wahl ? `<div class="antworten" ${duell ? 'hidden' : ''}>${antwortenZu(t, spiel.alter).map((a, i) => `<button class="antwort" data-tu="antwort" disabled><b>${'ABCD'[i]}</b><span>${sicher(a)}</span><span></span></button>`).join('')}</div>` : ''}
+      ${wahl && !duell ? '' : `<button class="knopf still" data-tu="aufdecken" disabled>${duell ? 'Niemand weiss es' : 'Lösung aufdecken'}</button>`}
       <div id="loesung" aria-live="polite"></div>
+      <div id="urteil"></div>
       <button class="knopf" data-tu="weiter" hidden>${spiel.nr + 1 < anzahl ? 'Nächste Frage' : 'Zum Ergebnis'}</button>
     </div>`, {
     zurueck: () => { if (confirm('Spiel beenden?')) zeigeStart(); },
-    spielen: umschalten,
     nochmals: bereite,
-    antwort: knopf => werte(spiel, t, knopf),
+    spielen: () => {
+      if (!gehoert) {
+        gehoert = true;
+        $$('.antwort, .buzz, [data-tu=aufdecken]').forEach(k => { k.disabled = false; });
+        if (modus.zeit) starteUhr();
+      }
+      umschalten(!fertig && modus.kurz);
+    },
+    buzz: k => {
+      wer = Number(k.dataset.wer);
+      stoppe();
+      $$('.buzz').forEach(b => { b.disabled = true; });
+      k.classList.add('dran');
+      $('.antworten').hidden = false;
+      $('[data-tu=aufdecken]').hidden = true;
+      $('#frage').textContent = `${namen[wer]}, was ist es?`;
+      $('.antworten').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    },
+    antwort: k => werte(k),
+    aufdecken: () => duell ? werte(null) : decke(),
+    gewusst: k => vergib(k.dataset.wer === '' ? -1 : Number(k.dataset.wer)),
     weiter: () => { spiel.nr++; spiel.nr < anzahl ? zeigeFrage(spiel) : zeigeErgebnis(spiel); }
   });
   const meine = ansicht;
+
   async function bereite() {
     $('[data-tu=nochmals]').hidden = true;
     $('#stand').textContent = 'Ton wird geladen …';
@@ -260,8 +378,7 @@ function zeigeFrage(spiel) {
       if (ansicht !== meine) return;
       lege(blob);
       $('.abspielen').disabled = false;
-      $$('.antwort').forEach(k => { k.disabled = false; });
-      $('#stand').textContent = `Antippen zum Abspielen · ${zeit(Math.round(t.dauer))}`;
+      $('#stand').textContent = modus.kurz ? 'Antippen · nur 1 Sekunde' : modus.zeit ? `Antippen, dann läuft die Zeit: ${modus.zeit} Sekunden` : `Antippen zum Abspielen · ${zeit(Math.round(t.dauer))}`;
       const naechste = spiel.fragen[spiel.nr + 1];
       if (naechste) lade(spiel, naechste).catch(() => {});
     } catch (e) {
@@ -270,36 +387,89 @@ function zeigeFrage(spiel) {
       $('[data-tu=nochmals]').hidden = false;
     }
   }
+  function starteUhr() {
+    const ende = Date.now() + modus.zeit * 1000, balken = $('.zeit i');
+    uhr = setInterval(() => {
+      if (ansicht !== meine || fertig) return clearInterval(uhr);
+      const rest = Math.max(0, ende - Date.now());
+      balken.style.width = `${rest / modus.zeit / 10}%`;
+      $('#stand').textContent = `Noch ${Math.ceil(rest / 1000)} Sekunden`;
+      if (!rest) werte(null);
+    }, 100);
+  }
+  /** Vier Antworten auswerten. Ohne Knopf ist die Zeit um oder niemand weiss es. */
+  function werte(knopf) {
+    if (fertig) return;
+    const stimmt = !!knopf && $('span', knopf).textContent === t.name;
+    $$('.antwort').forEach(k => {
+      k.disabled = true;
+      const richtig = $('span', k).textContent === t.name;
+      if (richtig) { k.classList.add('richtig'); k.lastElementChild.textContent = '✓'; }
+      else if (k === knopf) { k.classList.add('falsch'); k.lastElementChild.textContent = '✗'; }
+    });
+    $('.antworten').hidden = false;
+    $$('.buzz').forEach(b => { b.disabled = true; });
+    if (duell) $('[data-tu=aufdecken]').hidden = true;
+    let an = stimmt ? wer : -1, titel;
+    if (duell && knopf && !stimmt) an = 1 - wer; // falsch geraten: Punkte an die andere Person
+    if (an >= 0) spiel.punkte[an] += PUNKTE;
+    const fuer = namen && an >= 0 ? ` für ${sicher(namen[an])}` : '';
+    if (stimmt) titel = `Richtig! +${PUNKTE} Punkte${fuer}`;
+    else titel = `${knopf ? 'Leider nein.' : modus.zeit ? 'Zeit abgelaufen.' : ''} Richtig ist: ${sicher(t.name)}${fuer ? `<br>+${PUNKTE} Punkte${fuer}` : ''}`;
+    schliesse(titel);
+  }
+  /** Freies Raten und Party: Lösung zeigen, dann fragen, wer sie wusste. */
+  function decke() {
+    $('[data-tu=aufdecken]').hidden = true;
+    $('#frage').hidden = true;
+    zeigeLoesung(`Das war: ${sicher(t.name)}`);
+    $('#urteil').innerHTML = namen
+      ? `<h3 class="mitte">Wer hat es gewusst?</h3><div class="wer">${namen.map((n, i) => `<button class="knopf still" data-tu="gewusst" data-wer="${i}">${sicher(n)}</button>`).join('')}</div><button class="knopf text" data-tu="gewusst" data-wer="">Niemand</button>`
+      : '<div class="wer"><button class="knopf" data-tu="gewusst" data-wer="0">Gewusst</button><button class="knopf still" data-tu="gewusst" data-wer="">Nicht gewusst</button></div>';
+    $('#urteil').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  function vergib(an) {
+    if (fertig) return;
+    if (an >= 0) spiel.punkte[an] += PUNKTE;
+    $('#urteil').innerHTML = '';
+    schliesse(`Das war: ${sicher(t.name)}${an >= 0 ? `<br>+${PUNKTE} Punkte${namen ? ` für ${sicher(namen[an])}` : ''}` : ''}`);
+  }
+  function zeigeLoesung(titel) {
+    $('#loesung').innerHTML = `<h3>${titel}</h3>${t.wissen ? `<p class="leise">${sicher(t.wissen)}</p>` : ''}`;
+  }
+  function schliesse(titel) {
+    fertig = true;
+    clearInterval(uhr);
+    if (modus.zeit) $('#stand').textContent = 'Antippen zum Nachhören';
+    if (modus.kurz) $('#stand').textContent = 'Antippen für das ganze Geräusch';
+    zeigeLoesung(titel);
+    if (namen) $('#staende').innerHTML = punkteText(spiel); else $('#punkte').textContent = spiel.punkte[0];
+    merke.setze('gehoert', [...new Set([...merke.hole('gehoert', []), t.id])]);
+    const weiter = $('[data-tu=weiter]');
+    weiter.hidden = false;
+    weiter.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
   bereite();
 }
 
-function werte(spiel, t, knopf) {
-  const stimmt = $('span', knopf).textContent === t.name;
-  if (stimmt) spiel.richtig++;
-  $$('.antwort').forEach(k => {
-    k.disabled = true;
-    const richtig = $('span', k).textContent === t.name;
-    if (richtig) { k.classList.add('richtig'); k.lastElementChild.textContent = '✓'; }
-    else if (k === knopf) { k.classList.add('falsch'); k.lastElementChild.textContent = '✗'; }
-  });
-  $('#punkte').textContent = spiel.richtig * PUNKTE;
-  $('#loesung').innerHTML = `<h3>${stimmt ? `Richtig! +${PUNKTE} Punkte` : `Leider nein. Richtig ist: ${sicher(t.name)}`}</h3>${t.wissen ? `<p class="leise">${sicher(t.wissen)}</p>` : ''}`;
-  merke.setze('gehoert', [...new Set([...merke.hole('gehoert', []), t.id])]);
-  const weiter = $('[data-tu=weiter]');
-  weiter.hidden = false;
-  weiter.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-}
-
 function zeigeErgebnis(spiel) {
-  const n = spiel.fragen.length, anteil = spiel.richtig / n;
-  zeige(`${leiste('Ergebnis')}${welle()}
-    <div class="karte mitte">
-      <h2>${anteil === 1 ? 'Alles richtig!' : anteil >= .7 ? 'Stark gehört!' : anteil >= .4 ? 'Gar nicht schlecht!' : 'Das war knifflig!'}</h2>
-      <p class="ergebnis">${spiel.richtig * PUNKTE}</p>
-      <p class="leise">Punkte · ${spiel.richtig} von ${n} richtig</p>
+  const n = spiel.fragen.length;
+  let inhalt;
+  if (spiel.namen) {
+    const rang = spiel.namen.map((name, i) => ({ name, punkte: spiel.punkte[i] })).sort((a, b) => b.punkte - a.punkte);
+    const sieger = rang.filter(r => r.punkte === rang[0].punkte);
+    const titel = !rang[0].punkte ? 'Diesmal keine Punkte' : sieger.length > 1 ? 'Unentschieden!' : `${sicher(rang[0].name)} gewinnt!`;
+    inhalt = `<h2>${titel}</h2><div class="liste">${rang.map(r => `<div class="eintrag"><span>${1 + rang.filter(x => x.punkte > r.punkte).length}. ${sicher(r.name)}</span><b>${r.punkte}</b></div>`).join('')}</div>`;
+  } else {
+    const richtig = spiel.punkte[0] / PUNKTE, anteil = richtig / n;
+    inhalt = `<h2>${anteil === 1 ? 'Alles richtig!' : anteil >= .7 ? 'Stark gehört!' : anteil >= .4 ? 'Gar nicht schlecht!' : 'Das war knifflig!'}</h2>
+      <p class="ergebnis">${spiel.punkte[0]}</p><p class="leise">Punkte · ${richtig} von ${n} richtig</p>`;
+  }
+  zeige(`${leiste(spiel.modus.name)}${welle()}
+    <div class="karte mitte">${inhalt}
       <button class="knopf" data-tu="nochmals">Nochmals spielen</button>
-      <button class="knopf still" data-tu="start">Zur Auswahl</button>
-    </div>`, { nochmals: () => starteSpiel(spiel.liste, spiel.alter), start: zeigeStart });
+      <button class="knopf still" data-tu="start">Zu den Spielmodi</button>
+    </div>`, { nochmals: () => starteSpiel(spiel), start: zeigeStart });
 }
 
 /* ===== Verwaltung ===== */

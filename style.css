@@ -80,3 +80,26 @@ details > * + * { margin-top: 12px; }
 #hinweis { position: fixed; left: 16px; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom)); max-width: 448px; margin: auto; padding: 14px 16px; border-radius: 12px; background: #fff; color: #16242a; font-weight: 600; box-shadow: 0 6px 24px #0008; z-index: 5; pointer-events: none; }
 #hinweis:empty { display: none; }
 @media (prefers-reduced-motion: reduce) { *, .spielt .welle i { animation: none !important; transition: none !important; } }
+
+/* Stufe 2: Spielmodi */
+.modi { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.modus { display: flex; flex-direction: column; gap: 4px; min-height: 104px; padding: 14px; border: 0; border-left: 4px solid var(--rot); border-radius: 12px; background: var(--karte); text-align: left; }
+.modus:nth-child(4n+2), .modus:nth-child(4n+3) { border-left-color: #fff; }
+.modus .leise { font-size: .86rem; line-height: 1.35; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.chip { display: flex; align-items: center; min-height: 44px; padding: 8px 16px; border: 2px solid transparent; border-radius: 99px; background: var(--feld); font-weight: 500; cursor: pointer; }
+.chip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.chip:has(:checked) { background: #fff; color: #a81f27; font-weight: 650; }
+.chip:has(:focus-visible) { outline: 3px solid var(--gelb); outline-offset: 2px; }
+.staende { display: flex; flex-wrap: wrap; gap: 6px; }
+#staende:empty, #loesung:empty, #urteil:empty { display: none; }
+.zeit i { transition: width .1s linear; background: #fff; }
+.buzzer, .wer { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.wer { margin-top: 10px; }
+.buzz { min-height: 96px; padding: 8px; border: 4px solid transparent; border-radius: 16px; font-size: 1.15rem; font-weight: 700; overflow-wrap: anywhere; }
+.buzz.b0 { background: #fff; color: #a81f27; }
+.buzz.b1 { background: var(--rot); color: #fff; }
+.buzz:disabled { opacity: .4; cursor: default; }
+.buzz.dran { opacity: 1; border-color: var(--gelb); }
+.wer .knopf { overflow-wrap: anywhere; }
+form > fieldset.karte { margin-top: 14px; }
