@@ -7,9 +7,10 @@ const app = $('#app');
 const STAND = 3; // so viel muss das Google-Skript können
 const FRAGEN = 10, PUNKTE = 100, MAX_SEKUNDEN = 30;
 const ALTER = [6, 8, 10, 12, 14, 16, 18];
-const STUFEN = ['einfach', 'mittel', 'schwierig'];
+const STUFEN = ['eifach', 'mittel', 'schwirig'];
 const JAHRZEHNTE = ['70er', '80er', '90er', '2000er', 'heute'];
-const alterText = a => a >= 18 ? 'Erwachsene' : `ab ${a} Jahren`;
+const zeitText = z => z === 'heute' ? 'hüt' : z;
+const alterText = a => a >= 18 ? 'Erwachseni' : `ab ${a} Jahr`;
 const sicher = t => String(t ?? '').replace(/[&<>"']/g, z => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[z]);
 
 /* ===== Gedächtnis auf dem Gerät ===== */
@@ -22,6 +23,24 @@ let toene = merke.hole('toene', []);    // Liste vom Server, ohne Audiodaten
 let favoriten = new Set(merke.hole('favoriten', []));
 
 /* ===== Server ===== */
+const MELDUNGEN = { // das Google-Skript antwortet auf Hochdeutsch
+  'Bitte melde dich neu an.': 'Bitte mäld di neu aa.',
+  'Dafür fehlt dir die Berechtigung.': 'Das dörfsch du nöd.',
+  'Auf dem Server ist ein Fehler aufgetreten.': 'Uf em Server isch en Fähler passiert.',
+  'Das Passwort braucht mindestens 8 Zeichen.': 'S Passwort bruucht mindeschtens 8 Zeiche.',
+  'Das bisherige Passwort stimmt nicht.': 'S bisherige Passwort stimmt nöd.',
+  'Der Name fehlt.': 'De Name fählt.',
+  'Der Ton ist zu gross.': 'De Ton isch z gross.',
+  'Die Kategorie fehlt.': 'D Kategorie fählt.',
+  'Die Lösung fehlt.': 'D Lösig fählt.',
+  'Diesen Namen gibt es schon.': 'De Name gits scho.',
+  'Dieses Geräusch gibt es nicht mehr.': 'Das Grüüsch gits nüme.',
+  'Dieses Login gibt es nicht.': 'Das Login gits nöd.',
+  'Gerade ist viel los. Bitte nochmals versuchen.': 'Grad isch vil los. Bitte probiers nomal.',
+  'Name oder Passwort stimmt nicht.': 'Name oder Passwort stimmt nöd.',
+  'Zu diesem Geräusch gibt es noch keinen Ton.': 'Zu dem Grüüsch gits no kein Ton.',
+  'Zu viele Fehlversuche. Bitte in 15 Minuten nochmals versuchen.': 'Z vil Fählversüech. Bitte probiers i 15 Minute nomal.'
+};
 let netzDa = navigator.onLine; // auch falsch, wenn zwar Empfang da ist, aber nichts ankommt
 async function server(was, daten = {}) {
   let antwort;
@@ -31,14 +50,14 @@ async function server(was, daten = {}) {
     antwort = await r.json();
     netzDa = true;
   } catch {
-    const e = new Error(navigator.onLine ? 'Der Server antwortet nicht. Bitte nochmals versuchen.' : 'Du bist gerade offline.');
+    const e = new Error(navigator.onLine ? 'De Server git kei Antwort. Bitte probiers nomal.' : 'Du bisch grad offline.');
     e.netz = true;
     netzDa = false;
     throw e;
   } finally { clearTimeout(uhr); }
   if (antwort.ok) return antwort;
   if (antwort.abgemeldet && ich) abmelden();
-  throw new Error(antwort.meldung || 'Etwas hat nicht geklappt.');
+  throw new Error(MELDUNGEN[antwort.meldung] || antwort.meldung || 'Öppis hät nöd klappet.');
 }
 async function listeHolen() {
   if (ich.stand >= STAND) await nachreichen();
@@ -94,6 +113,12 @@ async function vorratLesen() {
   aufGeraet.clear();
   for (const k of await vorrat?.keys() || []) aufGeraet.add(k.url);
 }
+/** Belegter Speicher in Bytes. */
+async function belegt() {
+  const vorrat = await tonVorrat();
+  const groessen = await Promise.all([...aufGeraet].map(async a => (await (await vorrat?.match(a))?.blob())?.size || 0));
+  return groessen.reduce((a, b) => a + b, 0);
+}
 /** Lädt einen Ton und behält ihn auf dem Gerät. */
 async function tonHolen(t) {
   const adresse = tonAdresse(t), vorrat = await tonVorrat();
@@ -114,10 +139,25 @@ const SYMBOL = {
   stopp: '<path d="M7 7h10v10H7z" fill="currentColor"/>'
 };
 const symbol = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SYMBOL[name]}</svg>`;
-const HOEHEN = [18, 90, 48, 72, 58, 42, 52, 22, 18, 20, 38, 42, 40, 84, 38, 66, 100, 62, 66, 68, 40, 52, 32, 18, 28, 44, 34, 62, 36, 88, 18];
-const welle = () => `<div class="welle" aria-hidden="true">${HOEHEN.map((h, i) => `<i class="${i > 11 && i < 20 ? 'w' : ''}" style="--h:${h};--n:${i % 9}"></i>`).join('')}</div>`;
+const HOEHEN = [20, 38, 24, 52, 35, 75, 45, 88, 58, 36]; // von innen nach aussen
+const balken = seite => (seite ? HOEHEN : [...HOEHEN].reverse()).map((h, i) => `<i style="--h:${h};--n:${i}"></i>`).join('');
+/** Tonwelle, deren weisse Mitte ein Schweizerkreuz bildet. */
+const welle = () => `<div class="welle" aria-hidden="true">${balken(0)}<span class="kreuz">${'<b></b>'.repeat(9)}</span>${balken(1)}</div>`;
+/* Scherenschnitt für die Startseite */
+const tanne=(x,y,s)=>`<path transform="translate(${x} ${y}) scale(${s})" d="M0-40L6-29 3.500-30 10-19 6-20.500 14-8 8.500-10 17 2 2 0 2 7-2 7-2 0-17 2-8.500-10-14-8-6-20.500-10-19-3.500-30-6-29Z"/>`;
+const kuh=(x,y,s,blumen)=>`<g transform="translate(${x} ${y}) scale(${s})"><path d="M3 7C5 5 8 6 11 6.200L22 5.800C25 5.500 27 3.500 29.500 2.300L30 .2C29-.8 28.600-2.500 29.400-4 29.800-2.400 30.600-1.200 32-.6L34-.5C35.300-1.200 36-2.500 36.200-4 37.300-2.300 36.800-.5 35.600.6L38.500 5.200C39 6.500 38 7.600 36.600 7.500L33.300 6.900C32.300 9 31.300 11.500 29.500 13.200L29 24H26.300L25.600 15.800C22 16.500 17 16.600 13 15.600L12 16.600 12.300 24H9.600L8.600 16.500 6.800 14 6.600 24H4L3.600 13C3 11 2.900 9.500 2.900 8.500 2 11 2.200 15 1 18 0 15 .8 9 3 7Z"/><path d="M12 15.500c1 2.500 4 2.500 5 .5zM27 24 26.500 15h-2L24.600 24z"/><path d="M29.300 11.500h5l1.200 5.500h-7.400z" fill="#fff"/><circle cx="31.800" cy="17.800" r="1.200" fill="#fff"/>${blumen?'<path d="M29-3c0-3 7-4 8-.5-2-1.500-5-1.500-8 .5z" fill="#fff"/><circle cx="31" cy="-5" r="1.700" fill="#fff"/><circle cx="34.500" cy="-5.500" r="2" fill="#fff"/>':''}</g>`;
+const senn=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})"><circle cx="8" cy="-3" r="3"/><path d="M4.800-4.200C5-8 11-8 11.200-4.200z"/><path d="M5 .5h6.500l1 10.500-1 .5 1.500 12.500h-3L8.300 14 6 24H3l1.500-12.500z"/><path d="M11 2l6 5-1 1.400-6-4z"/><path d="M16.500-1.500l1.300.2-1.300 25.300h-1.300z"/></g>`;
+const chalet=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})"><path fill-rule="evenodd" d="M-4 0 24-15 52 0 50 3 46 1.200V22H2V1.200L-2 3ZM8 6v6h6V6zM18 6v6h6V6zM34 6v6h6V6zM26.500 22v-8h6v8zM24-8.800c-1.700-2-4.200.3 0 3.400 4.200-3.100 1.700-5.400 0-3.400z"/><path d="M36-9v-7h5v9.700z"/></g>`;
+const SZENE = `<svg class="szene" viewBox="0 0 390 170" aria-hidden="true">
+<path fill="#1f3139" d="M0 120 34 78 52 92 92 34 112 58 124 48 160 96 196 62 214 74 262 14 292 52 304 44 346 92 362 80 390 108V170H0z"/>
+<path fill="#e9eff1" opacity=".9" d="M92 34 112 58 105 57 101 66 94 55 87 64 83 57 76 57zM262 14 284 42 277 41 271 52 263 38 254 49 250 40 241 40z"/>
+<path fill="#294049" d="M0 138C40 112 80 118 120 128S200 104 250 108 340 128 390 104V170H0z"/>
+<g fill="#d93a42"><path d="M0 146C50 134 90 146 150 143S260 128 320 134 370 142 390 138V170H0z"/>
+${tanne(16,140,.9)}${tanne(38,137,1.150)}${tanne(60,138,.75)}${tanne(362,136,1.200)}${tanne(382,138,.85)}${tanne(340,134,.7)}
+${chalet(270,111,1)}
+${kuh(82,121,.95)}${kuh(126,119.500,.95)}${kuh(170,117.500,1,1)}${senn(218,113,.95)}</g></svg>`;
 const leiste = (titel, links = '', rechts = '') => `<header class="leiste">${links || '<span></span>'}<span>${sicher(titel)}</span>${rechts || '<span></span>'}</header>`;
-const zurueckKnopf = (text = 'Zurück') => `<button class="symbol" data-tu="zurueck" aria-label="${text}">${symbol('zurueck')}</button>`;
+const zurueckKnopf = (text = 'Zrugg') => `<button class="symbol" data-tu="zurueck" aria-label="${text}">${symbol('zurueck')}</button>`;
 const zeit = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const mische = liste => {
   const l = [...liste];
@@ -170,28 +210,28 @@ function umschalten(sekunden = 0) {
   if (!spieler.paused) return stoppe();
   hoechstens = sekunden || 0;
   spieler.currentTime = 0;
-  spieler.play().catch(e => { if (e.name !== 'AbortError') hinweis(e.name === 'NotAllowedError' ? 'Bitte nochmals antippen.' : 'Der Ton lässt sich nicht abspielen.'); });
+  spieler.play().catch(e => { if (e.name !== 'AbortError') hinweis(e.name === 'NotAllowedError' ? 'Bitte nomal aatippe.' : 'De Ton lat sich nöd abspile.'); });
 }
 for (const was of ['play', 'pause', 'ended']) spieler.addEventListener(was, () => {
   const laeuft = !spieler.paused && !spieler.ended;
   app.classList.toggle('spielt', laeuft);
   const knopf = $('.abspielen');
-  if (knopf) { knopf.innerHTML = symbol(laeuft ? 'stopp' : 'spiel'); knopf.setAttribute('aria-label', laeuft ? 'Stoppen' : 'Geräusch abspielen'); }
+  if (knopf) { knopf.innerHTML = symbol(laeuft ? 'stopp' : 'spiel'); knopf.setAttribute('aria-label', laeuft ? 'Stoppe' : 'Grüüsch abspile'); }
 });
 
 /* ===== Login ===== */
 function zeigeLogin() {
   zeige(`${welle()}<h1>Was tönt da?</h1><p class="motto">Schwiizer Soundquiz</p>
     <form class="karte">
-      <h2>Anmelden</h2>
+      <h2>Aamälde</h2>
       <label>Name<input name="name" autocomplete="username" autocapitalize="words" required></label>
       <label>Passwort<input name="passwort" type="password" autocomplete="current-password" required></label>
-      <button class="knopf">Anmelden</button>
+      <button class="knopf">Aamälde</button>
     </form>`);
   $('form').onsubmit = e => {
     e.preventDefault();
     const f = e.target;
-    arbeite($('.knopf', f), 'Einen Moment …', async () => {
+    arbeite($('.knopf', f), 'En Momänt …', async () => {
       const r = await server('anmelden', { name: f.name.value, passwort: f.passwort.value });
       ich = { ausweis: r.ausweis, name: r.name, admin: r.admin };
       merke.setze('ich', ich);
@@ -205,23 +245,23 @@ function zeigeLogin() {
 // art: wahl = vier Antworten, offen = Lösung aufdecken. gruppe: solo, duell, teams, party
 const VERGANGEN = ['70er', '80er', '90er', '2000er'];
 const MODI = [
-  { id: 'klassisch', name: 'Klassisch', text: 'Ein Geräusch und vier Antworten', art: 'wahl', gruppe: 'solo' },
-  { id: 'frei', name: 'Freies Raten', text: 'Anhören, raten und Lösung aufdecken', art: 'offen', gruppe: 'solo' },
-  { id: 'blitz', name: 'Blitzrunde', text: '10 Geräusche, je 10 Sekunden Zeit', art: 'wahl', gruppe: 'solo', zeit: 10 },
-  { id: 'duell', name: 'Duell', text: 'Zu zweit: Wer erkennt es zuerst?', art: 'wahl', gruppe: 'duell' },
-  { id: 'team', name: 'Teamduell', text: '2 bis 6 Teams raten abwechselnd', art: 'wahl', gruppe: 'teams' },
-  { id: 'experte', name: 'Expertenmodus', text: 'Du hörst nur 3 Sekunden', art: 'wahl', gruppe: 'solo', kurz: 3 },
-  { id: 'nostalgie', name: 'Nostalgierunde', text: 'Nur Geräusche vergangener Jahrzehnte', art: 'wahl', gruppe: 'solo', nur: t => VERGANGEN.includes(t.jahrzehnt) },
-  { id: 'schwiiz', name: 'Schwiizer Runde', text: 'Nur typisch schweizerische Geräusche', art: 'wahl', gruppe: 'solo', nur: t => t.schweiz },
-  { id: 'querbeet', name: 'Querbeet', text: 'Bunt gemischt aus allen Kategorien', art: 'wahl', gruppe: 'solo', alles: true },
-  { id: 'party', name: 'Party-Modus', text: 'Alle raten gemeinsam, ohne Vorgaben', art: 'offen', gruppe: 'party' }
+  { id: 'klassisch', name: 'Klassisch', text: 'Es Grüüsch, vier Antworte', art: 'wahl', gruppe: 'solo' },
+  { id: 'frei', name: 'Freis Rate', text: 'Lose, rate, uufdecke', art: 'offen', gruppe: 'solo' },
+  { id: 'blitz', name: 'Blitzrundi', text: '10 Grüüsch, je 10 Sekunde', art: 'wahl', gruppe: 'solo', zeit: 10 },
+  { id: 'duell', name: 'Duell', text: 'Wer känts zerscht?', art: 'wahl', gruppe: 'duell' },
+  { id: 'team', name: 'Teamduell', text: '2 bis 6 Teams im Wächsel', art: 'wahl', gruppe: 'teams' },
+  { id: 'experte', name: 'Expertemodus', text: 'Nu 3 Sekunde lose', art: 'wahl', gruppe: 'solo', kurz: 3 },
+  { id: 'nostalgie', name: 'Nostalgierundi', text: 'Weisch no?', art: 'wahl', gruppe: 'solo', nur: t => VERGANGEN.includes(t.jahrzehnt) },
+  { id: 'schwiiz', name: 'Schwiizer Rundi', text: 'Nu typisch Schwiiz', art: 'wahl', gruppe: 'solo', nur: t => t.schweiz },
+  { id: 'querbeet', name: 'Querbeet', text: 'Vo allem echli', art: 'wahl', gruppe: 'solo', alles: true },
+  { id: 'party', name: 'Alli zäme', text: 'Mitenand rate, ohni Vorgabe', art: 'offen', gruppe: 'party' }
 ];
 // In die Rangliste kommen Modi, in denen eine Person allein aus vier Antworten wählt.
 const zaehlt = m => m.gruppe === 'solo' && m.art === 'wahl';
 const GRUPPEN = {
-  duell: { titel: 'Wer spielt?', wort: 'Spieler', von: 2, bis: 2 },
-  teams: { titel: 'Welche Teams?', wort: 'Team', von: 2, bis: 6 },
-  party: { titel: 'Wer rät mit?', wort: 'Spieler', von: 2, bis: 8 }
+  duell: { titel: 'Wer spilt?', wort: 'Spiler', von: 2, bis: 2 },
+  teams: { titel: 'Weli Teams?', wort: 'Team', von: 2, bis: 6 },
+  party: { titel: 'Wer ratet mit?', wort: 'Spiler', von: 2, bis: 8 }
 };
 const mitTon = () => toene.filter(t => t.ton);
 /** Ohne Internet nur, was auf dem Gerät liegt. */
@@ -231,11 +271,12 @@ const kategorien = (liste = toene) => [...new Set(liste.map(t => t.kategorie))];
 function zeigeStart() {
   const da = spielbar();
   zeige(`${leiste('Schwiizer Soundquiz', '', `<button class="symbol" data-tu="konto" aria-label="Konto">${symbol('konto')}</button>`)}
-    ${welle()}<h1>Was tönt da?</h1><p class="motto">Lose. Rate. Staune.</p>
+    ${welle()}<h1 class="gross">Was tönt da?</h1><p class="motto">Tina &amp; Stef's Party-App</p>
+    ${SZENE}
     ${da.length ? `<div class="modi">${MODI.map(m => `<button class="modus" data-tu="modus" data-id="${m.id}"><b>${m.name}</b><span class="leise">${m.text}</span></button>`).join('')}</div>`
-    : `<div class="karte"><h2>Noch keine Töne</h2><p class="leise">${!netzDa || !navigator.onLine ? 'Du bist offline, und auf diesem Gerät sind noch keine Töne gespeichert.' : ich.admin ? 'Lade dein erstes Geräusch hoch, dann kann es losgehen.' : 'Sobald Geräusche hochgeladen sind, kannst du spielen.'}</p></div>`}
-    <div class="wer" style="margin:0 0 14px"><button class="knopf still" data-tu="rang">Rangliste</button><button class="knopf still" data-tu="favoriten">Favoriten</button></div>
-    ${ich.admin ? '<button class="knopf still" data-tu="verwalten">Geräusche verwalten</button>' : ''}`,
+    : `<div class="karte"><h2>No kei Tön</h2><p class="leise">${!netzDa || !navigator.onLine ? 'Du bisch offline, und uf dem Grät sind no kei Tön gspicheret.' : ich.admin ? 'Lad dis erschte Grüüsch ue, dänn chas losgah.' : 'Sobald Grüüsch da sind, chasch spile.'}</p></div>`}
+    <div class="wer" style="margin:0 0 14px"><button class="knopf still" data-tu="rang">Ranglischte</button><button class="knopf still" data-tu="favoriten">Favorite</button></div>
+    ${ich.admin ? '<button class="knopf still" data-tu="verwalten">Grüüsch verwalte</button>' : ''}`,
   { konto: zeigeKonto, rang: zeigeRangliste, favoriten: zeigeFavoriten, verwalten: () => zeigeVerwaltung(), modus: k => zeigeAuswahl(MODI.find(m => m.id === k.dataset.id)) });
 }
 
@@ -252,16 +293,16 @@ function zeigeAuswahl(modus) {
     <form>
       <p class="mitte leise">${modus.text}</p>
       ${gruppe ? `<fieldset class="karte"><h2>${gruppe.titel}</h2>
-        ${gruppe.bis > gruppe.von ? `<label>Anzahl<select name="anzahl">${Array.from({ length: gruppe.bis - gruppe.von + 1 }, (_, i) => i + gruppe.von).map(n => `<option ${n === gemerkt.length ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
+        ${gruppe.bis > gruppe.von ? `<label>Aazahl<select name="anzahl">${Array.from({ length: gruppe.bis - gruppe.von + 1 }, (_, i) => i + gruppe.von).map(n => `<option ${n === gemerkt.length ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
         <div id="namen"></div></fieldset>` : ''}
-      ${zaehlt(modus) ? `<div class="karte"><label>Wer spielt? <span class="leise">(für die Rangliste)</span><input name="spieler" maxlength="20" autocomplete="off" value="${sicher(merke.hole('spieler', ich.name))}"></label></div>` : ''}
+      ${zaehlt(modus) ? `<div class="karte"><label>Wer spilt? <span class="leise">(für d Ranglischte)</span><input name="spieler" maxlength="20" autocomplete="off" value="${sicher(merke.hole('spieler', ich.name))}"></label></div>` : ''}
       <div class="karte">
-        <label>Alter<select name="alter">${ALTER.map(a => `<option value="${a}" ${a === wahl.alter ? 'selected' : ''}>${a >= 18 ? 'Erwachsene' : `Alle ${alterText(a)}`}</option>`).join('')}</select></label>
-        <fieldset><legend>Schwierigkeit</legend><div class="chips" id="stufen">${STUFEN.map((s, i) => `<label class="chip"><input type="checkbox" value="${i + 1}" ${ohneStufe.has(i + 1) ? '' : 'checked'}>${s}</label>`).join('')}</div></fieldset>
-        <fieldset><legend>Generation <span class="leise">(nichts gewählt = alle)</span></legend><div class="chips" id="zeiten">${zeiten.map(z => `<label class="chip"><input type="checkbox" value="${z}" ${nurZeiten.has(z) ? 'checked' : ''}>${z}</label>`).join('')}</div></fieldset>
-        ${favoriten.size ? `<label class="haken"><input type="checkbox" name="nurFavoriten">Nur meine Favoriten</label>` : ''}
+        <label>Alter<select name="alter">${ALTER.map(a => `<option value="${a}" ${a === wahl.alter ? 'selected' : ''}>${a >= 18 ? 'Erwachseni' : `Alli ${alterText(a)}`}</option>`).join('')}</select></label>
+        <fieldset><legend>Schwirigkeit</legend><div class="chips" id="stufen">${STUFEN.map((s, i) => `<label class="chip"><input type="checkbox" value="${i + 1}" ${ohneStufe.has(i + 1) ? '' : 'checked'}>${s}</label>`).join('')}</div></fieldset>
+        <fieldset><legend>Generation <span class="leise">(nüt gwählt = alli)</span></legend><div class="chips" id="zeiten">${zeiten.map(z => `<label class="chip"><input type="checkbox" value="${z}" ${nurZeiten.has(z) ? 'checked' : ''}>${zeitText(z)}</label>`).join('')}</div></fieldset>
+        ${favoriten.size ? `<label class="haken"><input type="checkbox" name="nurFavoriten">Nu mini Favorite</label>` : ''}
       </div>
-      ${modus.alles ? '' : '<fieldset class="karte"><div class="reihe"><h2>Kategorien</h2><button type="button" class="knopf still klein" data-tu="alle"></button></div><div id="kategorien"></div></fieldset>'}
+      ${modus.alles ? '' : '<fieldset class="karte"><div class="reihe"><h2>Kategorie</h2><button type="button" class="knopf still klein" data-tu="alle"></button></div><div id="kategorien"></div></fieldset>'}
       <button class="knopf" data-start></button>
     </form>`, {
     zurueck: zeigeStart,
@@ -286,7 +327,7 @@ function zeigeAuswahl(modus) {
   const zaehle = () => {
     const n = fragenZahl(), knopf = $('[data-start]');
     knopf.disabled = !n;
-    knopf.textContent = n ? `Spiel starten (${n} ${n === 1 ? 'Frage' : 'Fragen'})` : passend().length ? 'Zu wenige Geräusche für so viele Teams' : 'Keine passenden Geräusche';
+    knopf.textContent = n ? `Spil starte (${n} ${n === 1 ? 'Frag' : 'Frage'})` : passend().length ? 'Z wenig Grüüsch für so vil Teams' : 'Kei passendi Grüüsch';
   };
   const male = () => {
     if (!modus.alles) {
@@ -294,10 +335,10 @@ function zeigeAuswahl(modus) {
       $('#kategorien').innerHTML = alle.map(k => {
         const n = liste.filter(t => t.kategorie === k).length;
         return `<label class="kategorie ${n ? '' : 'leer'}"><input type="checkbox" value="${sicher(k)}" ${ohne.has(k) ? '' : 'checked'}><span>${sicher(k)}</span><span class="leise">${n}</span></label>`;
-      }).join('') || '<p class="leise">Für diesen Modus gibt es noch keine Töne.</p>';
+      }).join('') || '<p class="leise">Für dä Modus gits no kei Tön.</p>';
       const knopf = $('[data-tu=alle]');
       knopf.hidden = alle.length < 2;
-      knopf.textContent = alle.some(k => ohne.has(k)) ? 'Alle' : 'Keine';
+      knopf.textContent = alle.some(k => ohne.has(k)) ? 'Alli' : 'Keini';
     }
     zaehle();
   };
@@ -383,30 +424,30 @@ function zeigeFrage(spiel) {
   const team = modus.gruppe === 'teams' ? spiel.nr % namen.length : 0;
   let wer = duell ? -1 : team, fertig = false, gehoert = false, uhr; // «wer» bekommt die Punkte
 
-  zeige(`${leiste(modus.name, zurueckKnopf('Spiel beenden'))}${welle()}
+  zeige(`${leiste(modus.name, zurueckKnopf('Spil beände'))}${welle()}
     <div class="karte">
-      <div class="reihe"><span>Frage ${spiel.nr + 1} von ${anzahl}</span>${namen ? '' : `<span><span class="stern" aria-hidden="true">★</span> <span id="punkte">${spiel.punkte[0]}</span> Punkte</span>`}</div>
+      <div class="reihe"><span>Frag ${spiel.nr + 1} vo ${anzahl}</span>${namen ? '' : `<span><span class="stern" aria-hidden="true">★</span> <span id="punkte">${spiel.punkte[0]}</span> Pünkt</span>`}</div>
       <div id="staende">${punkteText(spiel)}</div>
       <div class="fortschritt"><i style="width:${(spiel.nr + 1) / anzahl * 100}%"></i></div>
-      ${modus.gruppe === 'teams' ? `<h2 class="mitte">${sicher(namen[team])} ist dran</h2>` : ''}
-      <button class="abspielen" data-tu="spielen" aria-label="Geräusch abspielen" disabled>${symbol('spiel')}</button>
-      <p class="mitte leise" id="stand" aria-live="off">Ton wird geladen …</p>
+      ${modus.gruppe === 'teams' ? `<h2 class="mitte">${sicher(namen[team])} isch dra</h2>` : ''}
+      <button class="abspielen" data-tu="spielen" aria-label="Grüüsch abspile" disabled>${symbol('spiel')}</button>
+      <p class="mitte leise" id="stand" aria-live="off">De Ton wird glade …</p>
       ${modus.zeit ? '<div class="fortschritt zeit"><i style="width:100%"></i></div>' : ''}
-      <button class="knopf still" data-tu="nochmals" hidden>Nochmals laden</button>
-      <button class="knopf text" data-tu="ueberspringen" hidden>Frage überspringen</button>
+      <button class="knopf still" data-tu="nochmals" hidden>Nomal lade</button>
+      <button class="knopf text" data-tu="ueberspringen" hidden>Frag überspringe</button>
       ${duell ? `<div class="buzzer">${namen.map((n, i) => `<button class="buzz b${i}" data-tu="buzz" data-wer="${i}" disabled>${sicher(n)}</button>`).join('')}</div>` : ''}
-      <h2 class="mitte" id="frage">${duell ? 'Wer es erkennt, drückt!' : 'Erkennst du das Geräusch?'}</h2>
+      <h2 class="mitte" id="frage">${duell ? 'Wers känt, truckt!' : 'Kännsch das Grüüsch?'}</h2>
       ${wahl ? `<div class="antworten" ${duell ? 'hidden' : ''}>${antwortenZu(t, spiel.alter).map((a, i) => `<button class="antwort" data-tu="antwort" disabled><b>${'ABCD'[i]}</b><span>${sicher(a)}</span><span></span></button>`).join('')}</div>` : ''}
-      ${wahl && !duell ? '' : `<button class="knopf still" data-tu="aufdecken" disabled>${duell ? 'Niemand weiss es' : 'Lösung aufdecken'}</button>`}
+      ${wahl && !duell ? '' : `<button class="knopf still" data-tu="aufdecken" disabled>${duell ? 'Niemer weisses' : 'Lösig uufdecke'}</button>`}
       <div id="loesung" aria-live="polite"></div>
       <div id="urteil"></div>
-      <button class="knopf" data-tu="weiter" hidden>${spiel.nr + 1 < anzahl ? 'Nächste Frage' : 'Zum Ergebnis'}</button>
+      <button class="knopf" data-tu="weiter" hidden>${spiel.nr + 1 < anzahl ? 'Nächschti Frag' : 'Zum Ergebnis'}</button>
     </div>`, {
-    zurueck: () => { if (confirm('Spiel beenden?')) zeigeStart(); },
+    zurueck: () => { if (confirm('Spil beände?')) zeigeStart(); },
     nochmals: bereite,
     ueberspringen: () => {
       spiel.fragen.splice(spiel.nr, 1);
-      if (!spiel.fragen.length) { hinweis('Kein Ton konnte geladen werden.'); return zeigeStart(); }
+      if (!spiel.fragen.length) { hinweis('Kein Ton hät chöne glade werde.'); return zeigeStart(); }
       spiel.nr < spiel.fragen.length ? zeigeFrage(spiel) : zeigeErgebnis(spiel);
     },
     stern: k => { sternSchalten(t); k.outerHTML = sternKnopf(t); },
@@ -425,7 +466,7 @@ function zeigeFrage(spiel) {
       k.classList.add('dran');
       $('.antworten').hidden = false;
       $('[data-tu=aufdecken]').hidden = true;
-      $('#frage').textContent = `${namen[wer]}, was ist es?`;
+      $('#frage').textContent = `${namen[wer]}, was isch es?`;
       $('.antworten').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     },
     antwort: k => werte(k),
@@ -437,13 +478,13 @@ function zeigeFrage(spiel) {
 
   async function bereite() {
     $('[data-tu=nochmals]').hidden = $('[data-tu=ueberspringen]').hidden = true;
-    $('#stand').textContent = 'Ton wird geladen …';
+    $('#stand').textContent = 'De Ton wird glade …';
     try {
       const blob = await lade(spiel, t);
       if (ansicht !== meine) return;
       lege(blob);
       $('.abspielen').disabled = false;
-      $('#stand').textContent = modus.kurz ? `Antippen · nur ${modus.kurz} Sekunden` : modus.zeit ? `Antippen, dann läuft die Zeit: ${modus.zeit} Sekunden` : `Antippen zum Abspielen · ${zeit(Math.round(t.dauer))}`;
+      $('#stand').textContent = modus.kurz ? `Aatippe · nu ${modus.kurz} Sekunde` : modus.zeit ? `Aatippe, dänn lauft d Ziit: ${modus.zeit} Sekunde` : `Aatippe zum Lose · ${zeit(Math.round(t.dauer))}`;
       const naechste = spiel.fragen[spiel.nr + 1];
       if (naechste) lade(spiel, naechste).catch(() => {});
     } catch (e) {
@@ -458,7 +499,7 @@ function zeigeFrage(spiel) {
       if (ansicht !== meine || fertig) return clearInterval(uhr);
       const rest = Math.max(0, ende - Date.now());
       balken.style.width = `${rest / modus.zeit / 10}%`;
-      $('#stand').textContent = `Noch ${Math.ceil(rest / 1000)} Sekunden`;
+      $('#stand').textContent = `No ${Math.ceil(rest / 1000)} Sekunde`;
       if (!rest) werte(null);
     }, 100);
   }
@@ -479,25 +520,25 @@ function zeigeFrage(spiel) {
     if (duell && knopf && !stimmt) an = 1 - wer; // falsch geraten: Punkte an die andere Person
     if (an >= 0) spiel.punkte[an] += PUNKTE;
     const fuer = namen && an >= 0 ? ` für ${sicher(namen[an])}` : '';
-    if (stimmt) titel = `Richtig! +${PUNKTE} Punkte${fuer}`;
-    else titel = `${knopf ? 'Leider nein.' : modus.zeit ? 'Zeit abgelaufen.' : ''} Richtig ist: ${sicher(t.name)}${fuer ? `<br>+${PUNKTE} Punkte${fuer}` : ''}`;
+    if (stimmt) titel = `Genau! +${PUNKTE} Pünkt${fuer}`;
+    else titel = `${knopf ? 'Leider nei.' : modus.zeit ? 'D Ziit isch ume.' : ''} Richtig isch: ${sicher(t.name)}${fuer ? `<br>+${PUNKTE} Pünkt${fuer}` : ''}`;
     schliesse(titel);
   }
   /** Freies Raten und Party: Lösung zeigen, dann fragen, wer sie wusste. */
   function decke() {
     $('[data-tu=aufdecken]').hidden = true;
     $('#frage').hidden = true;
-    zeigeLoesung(`Das war: ${sicher(t.name)}`);
+    zeigeLoesung(`Das isch gsi: ${sicher(t.name)}`);
     $('#urteil').innerHTML = namen
-      ? `<h3 class="mitte">Wer hat es gewusst?</h3><div class="wer">${namen.map((n, i) => `<button class="knopf still" data-tu="gewusst" data-wer="${i}">${sicher(n)}</button>`).join('')}</div><button class="knopf text" data-tu="gewusst" data-wer="">Niemand</button>`
-      : '<div class="wer"><button class="knopf" data-tu="gewusst" data-wer="0">Gewusst</button><button class="knopf still" data-tu="gewusst" data-wer="">Nicht gewusst</button></div>';
+      ? `<h3 class="mitte">Wer häts gwüsst?</h3><div class="wer">${namen.map((n, i) => `<button class="knopf still" data-tu="gewusst" data-wer="${i}">${sicher(n)}</button>`).join('')}</div><button class="knopf text" data-tu="gewusst" data-wer="">Niemer</button>`
+      : '<div class="wer"><button class="knopf" data-tu="gewusst" data-wer="0">Gwüsst</button><button class="knopf still" data-tu="gewusst" data-wer="">Nöd gwüsst</button></div>';
     $('#urteil').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
   function vergib(an) {
     if (fertig) return;
     if (an >= 0) spiel.punkte[an] += PUNKTE;
     $('#urteil').innerHTML = '';
-    schliesse(`Das war: ${sicher(t.name)}${an >= 0 ? `<br>+${PUNKTE} Punkte${namen ? ` für ${sicher(namen[an])}` : ''}` : ''}`);
+    schliesse(`Das isch gsi: ${sicher(t.name)}${an >= 0 ? `<br>+${PUNKTE} Pünkt${namen ? ` für ${sicher(namen[an])}` : ''}` : ''}`);
   }
   function zeigeLoesung(titel) {
     $('#loesung').innerHTML = `<h3>${titel}</h3>${t.wissen ? `<p class="leise">${sicher(t.wissen)}</p>` : ''}`;
@@ -505,8 +546,8 @@ function zeigeFrage(spiel) {
   function schliesse(titel) {
     fertig = true;
     clearInterval(uhr);
-    if (modus.zeit) $('#stand').textContent = 'Antippen zum Nachhören';
-    if (modus.kurz) $('#stand').textContent = 'Antippen für das ganze Geräusch';
+    if (modus.zeit) $('#stand').textContent = 'Aatippe zum Nomallose';
+    if (modus.kurz) $('#stand').textContent = 'Aatippe für s ganze Grüüsch';
     zeigeLoesung(titel);
     $('#loesung').insertAdjacentHTML('beforeend', sternKnopf(t));
     if (namen) $('#staende').innerHTML = punkteText(spiel); else $('#punkte').textContent = spiel.punkte[0];
@@ -525,23 +566,23 @@ function zeigeErgebnis(spiel) {
   if (spiel.namen) {
     const rang = spiel.namen.map((name, i) => ({ name, punkte: spiel.punkte[i] })).sort((a, b) => b.punkte - a.punkte);
     const sieger = rang.filter(r => r.punkte === rang[0].punkte);
-    const titel = !rang[0].punkte ? 'Diesmal keine Punkte' : sieger.length > 1 ? 'Unentschieden!' : `${sicher(rang[0].name)} gewinnt!`;
+    const titel = !rang[0].punkte ? 'Das Mal kei Pünkt' : sieger.length > 1 ? 'Unentschide!' : `${sicher(rang[0].name)} günnt!`;
     inhalt = `<h2>${titel}</h2><div class="liste">${rang.map(r => `<div class="eintrag"><span>${1 + rang.filter(x => x.punkte > r.punkte).length}. ${sicher(r.name)}</span><b>${r.punkte}</b></div>`).join('')}</div>`;
   } else {
     const richtig = spiel.punkte[0] / PUNKTE, anteil = richtig / n;
-    inhalt = `<h2>${anteil === 1 ? 'Alles richtig!' : anteil >= .7 ? 'Stark gehört!' : anteil >= .4 ? 'Gar nicht schlecht!' : 'Das war knifflig!'}</h2>
-      <p class="ergebnis">${spiel.punkte[0]}</p><p class="leise">Punkte · ${richtig} von ${n} richtig</p>`;
+    inhalt = `<h2>${anteil === 1 ? 'Alles richtig, bravo!' : anteil >= .7 ? 'Starch glost!' : anteil >= .4 ? 'Gar nöd schlächt!' : 'Das isch chnifflig gsi!'}</h2>
+      <p class="ergebnis">${spiel.punkte[0]}</p><p class="leise">Pünkt · ${richtig} vo ${n} richtig</p>`;
   }
   zeige(`${leiste(spiel.modus.name)}${welle()}
     <div class="karte mitte">${inhalt}
-      <button class="knopf" data-tu="nochmals">Nochmals spielen</button>
-      ${zaehlt(spiel.modus) ? '<button class="knopf still" data-tu="rang">Rangliste</button>' : ''}
-      <button class="knopf still" data-tu="start">Zu den Spielmodi</button>
+      <button class="knopf" data-tu="nochmals">Nomal spile</button>
+      ${zaehlt(spiel.modus) ? '<button class="knopf still" data-tu="rang">Ranglischte</button>' : ''}
+      <button class="knopf still" data-tu="start">Zu de Spilmodi</button>
     </div>`, { nochmals: () => starteSpiel(spiel), start: zeigeStart, rang: zeigeRangliste });
 }
 
 /* ===== Favoriten ===== */
-const sternKnopf = t => `<button type="button" class="knopf still klein fav ${favoriten.has(t.id) ? 'an' : ''}" data-tu="stern" data-id="${sicher(t.id)}" aria-pressed="${favoriten.has(t.id)}">${symbol('stern')}${favoriten.has(t.id) ? 'Favorit' : 'Als Favorit merken'}</button>`;
+const sternKnopf = t => `<button type="button" class="knopf still klein fav ${favoriten.has(t.id) ? 'an' : ''}" data-tu="stern" data-id="${sicher(t.id)}" aria-pressed="${favoriten.has(t.id)}">${symbol('stern')}${favoriten.has(t.id) ? 'Favorit' : 'Als Favorit merke'}</button>`;
 function sternSchalten(t) {
   const an = !favoriten.has(t.id);
   an ? favoriten.add(t.id) : favoriten.delete(t.id);
@@ -551,9 +592,9 @@ function sternSchalten(t) {
 function zeigeFavoriten() {
   const liste = mitTon().filter(t => favoriten.has(t.id));
   const finde = k => toene.find(t => t.id === k.dataset.id);
-  zeige(`${leiste('Favoriten', zurueckKnopf())}
-    ${liste.length ? `<div class="karte"><p class="leise">Antippen zum Anhören. Beim Spielen kannst du «Nur meine Favoriten» wählen.</p><div class="liste">${liste.map(t => `<div class="eintrag"><button class="hoer" data-tu="hoeren" data-id="${sicher(t.id)}">${sicher(t.name)}<br><span class="leise">${sicher(t.kategorie)}</span></button><button class="symbol fav an" data-tu="weg" data-id="${sicher(t.id)}" aria-label="${sicher(t.name)} aus den Favoriten entfernen">${symbol('stern')}</button></div>`).join('')}</div></div>`
-    : '<div class="karte"><h2>Noch keine Favoriten</h2><p class="leise">Nach jeder Auflösung kannst du ein Geräusch mit dem Stern merken.</p></div>'}`, {
+  zeige(`${leiste('Favorite', zurueckKnopf())}
+    ${liste.length ? `<div class="karte"><p class="leise">Aatippe zum Lose. Bim Spile chasch «Nu mini Favorite» wähle.</p><div class="liste">${liste.map(t => `<div class="eintrag"><button class="hoer" data-tu="hoeren" data-id="${sicher(t.id)}">${sicher(t.name)}<br><span class="leise">${sicher(t.kategorie)}</span></button><button class="symbol fav an" data-tu="weg" data-id="${sicher(t.id)}" aria-label="${sicher(t.name)} us de Favorite entferne">${symbol('stern')}</button></div>`).join('')}</div></div>`
+    : '<div class="karte"><h2>No kei Favorite</h2><p class="leise">Nach jedere Uuflösig chasch es Grüüsch mit em Stern merke.</p></div>'}`, {
     zurueck: zeigeStart,
     weg: k => { sternSchalten(finde(k)); zeigeFavoriten(); },
     hoeren: async k => {
@@ -568,11 +609,11 @@ function zeigeFavoriten() {
 
 /* ===== Rangliste ===== */
 async function zeigeRangliste() {
-  zeige(`${leiste('Rangliste', zurueckKnopf())}<div id="rang"><p class="mitte leise">Wird geladen …</p></div>`, { zurueck: zeigeStart });
+  zeige(`${leiste('Ranglischte', zurueckKnopf())}<div id="rang"><p class="mitte leise">Wird glade …</p></div>`, { zurueck: zeigeStart });
   const meine = ansicht;
   let eintraege, alt = false;
   try {
-    if (!(ich.stand >= STAND)) throw new Error('Für die Rangliste braucht es das neue Google-Skript.');
+    if (!(ich.stand >= STAND)) throw new Error('Für d Ranglischte bruuchts s neue Google-Skript.');
     await nachreichen();
     ({ eintraege } = await server('rangliste'));
     merke.setze('rangliste', eintraege);
@@ -581,7 +622,7 @@ async function zeigeRangliste() {
     if (meine === ansicht && !eintraege) $('#rang').innerHTML = `<div class="karte"><p>${sicher(e.message)}</p></div>`;
   }
   if (meine !== ansicht || !eintraege) return;
-  if (!eintraege.length) { $('#rang').innerHTML = '<div class="karte"><h2>Noch keine Ergebnisse</h2><p class="leise">Spiele eine Runde, zum Beispiel Klassisch.</p></div>'; return; }
+  if (!eintraege.length) { $('#rang').innerHTML = '<div class="karte"><h2>No kei Ergebnis</h2><p class="leise">Spil e Rundi, zum Biispil Klassisch.</p></div>'; return; }
   const leute = new Map();
   for (const e of eintraege) {
     const k = e.spieler.toLowerCase(), p = leute.get(k) || { name: e.spieler, k, richtig: 0, fragen: 0, spiele: 0 };
@@ -590,15 +631,15 @@ async function zeigeRangliste() {
   }
   const rang = [...leute.values()].sort((a, b) => b.richtig - a.richtig || a.fragen - b.fragen);
   const besser = (a, b) => !b || a[0] / a[1] > b[0] / b[1] || (a[0] / a[1] === b[0] / b[1] && a[1] > b[1]);
-  $('#rang').innerHTML = `${alt ? '<p class="mitte leise">Du bist offline. Das ist der letzte bekannte Stand.</p>' : ''}
-    <div class="karte"><h2>Familienrangliste</h2><div class="liste">${rang.map(p => `<div class="eintrag"><span>${1 + rang.filter(x => x.richtig > p.richtig).length}. ${sicher(p.name)}<br><span class="leise">${p.spiele} ${p.spiele === 1 ? 'Spiel' : 'Spiele'} · ${Math.round(p.richtig / p.fragen * 100)} % richtig</span></span><b>${p.richtig * PUNKTE}</b></div>`).join('')}</div></div>
-    <div class="karte"><h2>Rekorde</h2><label>Anzeigen<select id="wessen"><option value="">Ganze Familie</option>${rang.map(p => `<option value="${sicher(p.k)}">${sicher(p.name)}</option>`).join('')}</select></label><div class="liste" id="rekorde"></div><p class="leise">Es zählen Spiele mit mindestens 5 Fragen.</p></div>`;
+  $('#rang').innerHTML = `${alt ? '<p class="mitte leise">Du bisch offline. Das isch de letschti bekannti Stand.</p>' : ''}
+    <div class="karte"><h2>Familieranglischte</h2><div class="liste">${rang.map(p => `<div class="eintrag"><span>${1 + rang.filter(x => x.richtig > p.richtig).length}. ${sicher(p.name)}<br><span class="leise">${p.spiele} ${p.spiele === 1 ? 'Spil' : 'Spil'} · ${Math.round(p.richtig / p.fragen * 100)} % richtig</span></span><b>${p.richtig * PUNKTE}</b></div>`).join('')}</div></div>
+    <div class="karte"><h2>Rekord</h2><label>Aazeige<select id="wessen"><option value="">Ganzi Familie</option>${rang.map(p => `<option value="${sicher(p.k)}">${sicher(p.name)}</option>`).join('')}</select></label><div class="liste" id="rekorde"></div><p class="leise">Es zelled Spil mit mindeschtens 5 Frage.</p></div>`;
   const male = () => {
     const wer = $('#wessen').value;
     $('#rekorde').innerHTML = MODI.filter(zaehlt).map(m => {
       let best = null;
       for (const e of eintraege) if (e.modus === m.id && e.best && (!wer || e.spieler.toLowerCase() === wer) && besser(e.best, best?.best)) best = e;
-      return `<div class="eintrag"><span>${m.name}${best && !wer ? `<br><span class="leise">${sicher(best.spieler)}</span>` : ''}</span><b>${best ? `${best.best[0]} von ${best.best[1]}` : '–'}</b></div>`;
+      return `<div class="eintrag"><span>${m.name}${best && !wer ? `<br><span class="leise">${sicher(best.spieler)}</span>` : ''}</span><b>${best ? `${best.best[0]} vo ${best.best[1]}` : '–'}</b></div>`;
     }).join('');
   };
   $('#wessen').onchange = male;
@@ -608,12 +649,12 @@ async function zeigeRangliste() {
 /* ===== Verwaltung ===== */
 function zeigeVerwaltung(suche = '', filter = 'alle') {
   if (!ich.admin) return zeigeStart();
-  zeige(`${leiste('Geräusche', zurueckKnopf())}
-    <button class="knopf" data-tu="neu">Neues Geräusch</button>
+  zeige(`${leiste('Grüüsch', zurueckKnopf())}
+    <button class="knopf" data-tu="neu">Neus Grüüsch</button>
     <div class="karte" style="margin-top:14px">
-      <label>Suchen<input id="suche" type="search" value="${sicher(suche)}" placeholder="z. B. Alphorn"></label>
-      <label>Anzeigen<select id="filter"><option value="alle">Alle</option><option value="ohne">Ohne Ton</option><option value="mit">Mit Ton</option></select></label>
-      <p class="leise">${mitTon().length} von ${toene.length} Geräuschen haben einen Ton.</p>
+      <label>Sueche<input id="suche" type="search" value="${sicher(suche)}" placeholder="z. B. Alphorn"></label>
+      <label>Aazeige<select id="filter"><option value="alle">Alli</option><option value="ohne">Ohni Ton</option><option value="mit">Mit Ton</option></select></label>
+      <p class="leise">${mitTon().length} vo ${toene.length} Grüüsch händ en Ton.</p>
     </div>
     <div id="liste"></div>`, {
     zurueck: zeigeStart,
@@ -626,8 +667,8 @@ function zeigeVerwaltung(suche = '', filter = 'alle') {
     const s = suche.trim().toLowerCase();
     const treffer = toene.filter(t => (!s || t.name.toLowerCase().includes(s)) && (filter === 'alle' || (filter === 'mit') === !!t.ton));
     $('#liste').innerHTML = kategorien(treffer).map(k => `<section class="karte"><h2>${sicher(k)}</h2><div class="liste">${treffer.filter(t => t.kategorie === k).map(t =>
-      `<button class="eintrag" data-tu="oeffnen" data-id="${sicher(t.id)}"><span>${sicher(t.name)}<br><span class="leise">${alterText(t.alter)} · ${STUFEN[t.stufe - 1]}</span></span><span class="marke ${t.ton ? 'da' : ''}">${t.ton ? 'Ton da' : 'ohne Ton'}</span></button>`).join('')}</div></section>`).join('')
-      || '<p class="mitte leise">Nichts gefunden.</p>';
+      `<button class="eintrag" data-tu="oeffnen" data-id="${sicher(t.id)}"><span>${sicher(t.name)}<br><span class="leise">${alterText(t.alter)} · ${STUFEN[t.stufe - 1]}</span></span><span class="marke ${t.ton ? 'da' : ''}">${t.ton ? 'Ton da' : 'ohni Ton'}</span></button>`).join('')}</div></section>`).join('')
+      || '<p class="mitte leise">Nüt gfunde.</p>';
   };
   $('#filter').value = filter;
   $('#suche').oninput = male; $('#filter').onchange = male;
@@ -637,45 +678,45 @@ function zeigeVerwaltung(suche = '', filter = 'alle') {
 function zeigeFormular(t, fertig) {
   const w = t || { name: '', kategorie: '', alter: 10, stufe: 2, jahrzehnt: '', schweiz: false, falsch: [], wissen: '' };
   const alter = [...new Set([...ALTER, w.alter])].sort((a, b) => a - b);
-  zeige(`${leiste(t ? 'Geräusch bearbeiten' : 'Neues Geräusch', zurueckKnopf())}
+  zeige(`${leiste(t ? 'Grüüsch bearbeite' : 'Neus Grüüsch', zurueckKnopf())}
     <form>
       <div class="karte">
         <h2>Ton</h2>
-        ${t?.ton ? '<button type="button" class="knopf still" data-tu="hoeren">Gespeicherten Ton anhören</button>' : ''}
-        <label>${t?.ton ? 'Ton ersetzen' : 'Audiodatei wählen'} <span class="leise">(MP3, M4A oder WAV)</span><input type="file" name="datei" accept="audio/*,.mp3,.m4a,.wav"></label>
+        ${t?.ton ? '<button type="button" class="knopf still" data-tu="hoeren">Gspicherete Ton aalose</button>' : ''}
+        <label>${t?.ton ? 'Ton ersetze' : 'Audiodatei wähle'} <span class="leise">(MP3, M4A oder WAV)</span><input type="file" name="datei" accept="audio/*,.mp3,.m4a,.wav"></label>
         <div id="schnitt" hidden>
-          <label>Beginn: <output id="beginnText"></output><input type="range" name="beginn" min="0" step="0.1" value="0"></label>
-          <label>Länge: <output id="laengeText"></output><input type="range" name="laenge" min="1" step="0.5" value="10"></label>
-          <button type="button" class="knopf still" data-tu="vorschau">Ausschnitt anhören</button>
+          <label>Aafang: <output id="beginnText"></output><input type="range" name="beginn" min="0" step="0.1" value="0"></label>
+          <label>Längi: <output id="laengeText"></output><input type="range" name="laenge" min="1" step="0.5" value="10"></label>
+          <button type="button" class="knopf still" data-tu="vorschau">Usschnitt aalose</button>
         </div>
       </div>
       <div class="karte">
-        <h2>Angaben</h2>
-        <label>Lösung<input name="name" maxlength="80" required value="${sicher(w.name)}"></label>
-        <label>Kategorie<select name="kategorie">${kategorien().map(k => `<option ${k === w.kategorie ? 'selected' : ''}>${sicher(k)}</option>`).join('')}<option value="+">Neue Kategorie …</option></select></label>
-        <label id="neueKategorie" hidden>Name der neuen Kategorie<input name="kategorieNeu" maxlength="40"></label>
-        <label>Geeignet<select name="alter">${alter.map(a => `<option value="${a}" ${a === w.alter ? 'selected' : ''}>${a >= 18 ? 'nur Erwachsene' : alterText(a)}</option>`).join('')}</select></label>
+        <h2>Aagabe</h2>
+        <label>Lösig<input name="name" maxlength="80" required value="${sicher(w.name)}"></label>
+        <label>Kategorie<select name="kategorie">${kategorien().map(k => `<option ${k === w.kategorie ? 'selected' : ''}>${sicher(k)}</option>`).join('')}<option value="+">Neui Kategorie …</option></select></label>
+        <label id="neueKategorie" hidden>Name vo de neue Kategorie<input name="kategorieNeu" maxlength="40"></label>
+        <label>Geignet<select name="alter">${alter.map(a => `<option value="${a}" ${a === w.alter ? 'selected' : ''}>${a >= 18 ? 'nu Erwachseni' : alterText(a)}</option>`).join('')}</select></label>
         <details>
-          <summary>Weitere Angaben</summary>
-          <label>Schwierigkeit<select name="stufe">${STUFEN.map((s, i) => `<option value="${i + 1}" ${i + 1 === w.stufe ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
-          <label>Jahrzehnt<select name="jahrzehnt"><option value="">keines</option>${JAHRZEHNTE.map(j => `<option ${j === w.jahrzehnt ? 'selected' : ''}>${j}</option>`).join('')}</select></label>
-          <label class="haken"><input type="checkbox" name="schweiz" ${w.schweiz ? 'checked' : ''}>Typisch schweizerisch</label>
-          <fieldset><legend>Falsche Antworten <span class="leise">(sonst wählt die App selbst)</span></legend>${[0, 1, 2].map(i => `<input name="falsch" maxlength="80" aria-label="Falsche Antwort ${i + 1}" value="${sicher(w.falsch[i] || '')}">`).join('')}</fieldset>
-          <label>Wissenswertes<textarea name="wissen" maxlength="500">${sicher(w.wissen)}</textarea></label>
+          <summary>Wiiteri Aagabe</summary>
+          <label>Schwirigkeit<select name="stufe">${STUFEN.map((s, i) => `<option value="${i + 1}" ${i + 1 === w.stufe ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+          <label>Jahrzäh<select name="jahrzehnt"><option value="">keis</option>${JAHRZEHNTE.map(j => `<option value="${j}" ${j === w.jahrzehnt ? 'selected' : ''}>${zeitText(j)}</option>`).join('')}</select></label>
+          <label class="haken"><input type="checkbox" name="schweiz" ${w.schweiz ? 'checked' : ''}>Typisch Schwiiz</label>
+          <fieldset><legend>Falschi Antworte <span class="leise">(suscht wählt d App sälber)</span></legend>${[0, 1, 2].map(i => `<input name="falsch" maxlength="80" aria-label="Falschi Antwort ${i + 1}" value="${sicher(w.falsch[i] || '')}">`).join('')}</fieldset>
+          <label>Guet z wüsse<textarea name="wissen" maxlength="500">${sicher(w.wissen)}</textarea></label>
         </details>
       </div>
-      <button class="knopf" data-speichern>Speichern</button>
-      ${t ? '<button type="button" class="knopf text" data-tu="loeschen">Geräusch löschen</button>' : ''}
+      <button class="knopf" data-speichern>Spichere</button>
+      ${t ? '<button type="button" class="knopf text" data-tu="loeschen">Grüüsch lösche</button>' : ''}
     </form>`, {
     zurueck: fertig,
-    hoeren: k => { if (!spieler.paused) return stoppe(); arbeite(k, 'Wird geladen …', async () => { const m = ansicht, b = await tonHolen(t); if (m === ansicht) { vorschauStopp(); lege(b); umschalten(); } }); },
+    hoeren: k => { if (!spieler.paused) return stoppe(); arbeite(k, 'Wird glade …', async () => { const m = ansicht, b = await tonHolen(t); if (m === ansicht) { vorschauStopp(); lege(b); umschalten(); } }); },
     vorschau: () => { stoppe(); vorschau(aufnahme, +f.beginn.value, +f.laenge.value); },
     loeschen: k => {
-      if (!confirm(`«${t.name}» samt Ton löschen?`)) return;
-      arbeite(k, 'Wird gelöscht …', async () => {
+      if (!confirm(`«${t.name}» mitsamt em Ton lösche?`)) return;
+      arbeite(k, 'Wird glöscht …', async () => {
         await server('loeschen', { id: t.id });
         toene = toene.filter(x => x.id !== t.id); merke.setze('toene', toene);
-        hinweis('Gelöscht.'); fertig();
+        hinweis('Glöscht.'); fertig();
       });
     }
   });
@@ -689,7 +730,7 @@ function zeigeFormular(t, fertig) {
     const beginn = +f.beginn.value;
     f.laenge.max = Math.max(1, Math.min(MAX_SEKUNDEN, Math.ceil((aufnahme.duration - beginn) * 2) / 2));
     $('#beginnText').textContent = `${zeit(beginn)}.${Math.floor(beginn * 10 % 10)}`;
-    $('#laengeText').textContent = `${String(+f.laenge.value).replace('.', ',')} Sekunden`;
+    $('#laengeText').textContent = `${String(+f.laenge.value).replace('.', ',')} Sekunde`;
   };
   f.beginn.oninput = f.laenge.oninput = () => { vorschauStopp(); schnitt(); };
   f.datei.onchange = async () => {
@@ -699,7 +740,7 @@ function zeigeFormular(t, fertig) {
     const speichern = $('[data-speichern]');
     speichern.disabled = true;
     try {
-      if (datei.size > 60e6) throw new Error('Diese Datei ist zu gross. Möglich sind höchstens 60 MB.');
+      if (datei.size > 60e6) throw new Error('Die Datei isch z gross. Möglich sind höchschtens 60 MB.');
       const gelesen = await dekodiere(datei);
       if (meine !== ansicht) return;
       aufnahme = gelesen;
@@ -719,8 +760,8 @@ function zeigeFormular(t, fertig) {
     vorschauStopp(); stoppe();
     const name = f.name.value.trim();
     const doppelt = !t && toene.find(x => x.name.toLowerCase() === name.toLowerCase());
-    if (doppelt) return hinweis(`«${doppelt.name}» gibt es schon in der Liste. Öffne dort den Eintrag und lade den Ton hoch.`);
-    arbeite($('[data-speichern]'), aufnahme ? 'Ton wird gespeichert …' : 'Wird gespeichert …', async () => {
+    if (doppelt) return hinweis(`«${doppelt.name}» gits scho i de Lischte. Gang dete uf de Iitrag und lad de Ton ue.`);
+    arbeite($('[data-speichern]'), aufnahme ? 'De Ton wird gspicheret …' : 'Wird gspicheret …', async () => {
       const daten = {
         id: t?.id, name, kategorie: f.kategorie.value === '+' ? f.kategorieNeu.value : f.kategorie.value, alter: +f.alter.value,
         stufe: +f.stufe.value, jahrzehnt: f.jahrzehnt.value, schweiz: f.schweiz.checked, falsch: $$('[name=falsch]', f).map(x => x.value), wissen: f.wissen.value
@@ -734,7 +775,7 @@ function zeigeFormular(t, fertig) {
       if (i < 0) toene.push(ton); else toene[i] = ton;
       merke.setze('toene', toene);
       if (meine !== ansicht) return;
-      hinweis(`«${ton.name}» ist gespeichert.`);
+      hinweis(`«${ton.name}» isch gspicheret.`);
       fertig();
     });
   };
@@ -745,7 +786,7 @@ let audio, quelle;
 const audioKontext = () => audio ||= new (window.AudioContext || window.webkitAudioContext)();
 async function dekodiere(datei) {
   try { return await audioKontext().decodeAudioData(await datei.arrayBuffer()); }
-  catch { throw new Error('Diese Datei lässt sich nicht lesen. Am besten klappt MP3.'); }
+  catch { throw new Error('Die Datei lat sich nöd läse. Am beschte klappt MP3.'); }
 }
 function vorschauStopp() { try { quelle?.stop(); } catch { /* lief nicht */ } quelle = null; }
 function vorschau(aufnahme, beginn, laenge) {
@@ -769,7 +810,7 @@ async function alsMp3(aufnahme, beginn, laenge) {
   const werte = (await offline.startRendering()).getChannelData(0);
   let spitze = 0;
   for (const v of werte) spitze = Math.max(spitze, Math.abs(v));
-  if (spitze < 0.001) throw new Error('In diesem Ausschnitt ist nichts zu hören.');
+  if (spitze < 0.001) throw new Error('I dem Usschnitt ghört mer nüt.');
   const faktor = Math.min(0.9 / spitze, 8), blende = Math.min(rate * 0.02, werte.length / 2);
   const pcm = Int16Array.from(werte, (v, i) => v * faktor * Math.min(1, i / blende, (werte.length - i) / blende) * 32767);
   const kodierer = new lamejs.Mp3Encoder(1, rate, 128), teile = [];
@@ -782,7 +823,7 @@ let mp3Teil;
 const ladeMp3Teil = () => mp3Teil ||= new Promise((ja, nein) => {
   const s = document.createElement('script');
   s.src = 'mp3.js'; s.onload = ja;
-  s.onerror = () => { mp3Teil = null; nein(new Error('Ein Teil der App fehlt. Bitte Internet prüfen.')); };
+  s.onerror = () => { mp3Teil = null; nein(new Error('En Teil vo de App fählt. Bitte s Internet prüefe.')); };
   document.head.append(s);
 });
 
@@ -796,22 +837,31 @@ async function vorratAufraeumen() {
 }
 function zeigeKonto() {
   zeige(`${leiste('Konto', zurueckKnopf())}
-    <div class="karte"><h2>${sicher(ich.name)}</h2><p class="leise">${ich.admin ? 'Du verwaltest Geräusche und Logins.' : 'Viel Spass beim Spielen!'}</p>
-      <button class="knopf still" data-tu="raus">Abmelden</button></div>
-    ${ich.admin && !(ich.stand >= STAND) ? '<div class="karte"><h2>Google-Skript aktualisieren</h2><p>Rangliste und Favoriten werden erst gespeichert, wenn in Apps Script der neue Code bereitgestellt ist.</p></div>' : ''}
-    <div class="karte"><h2>Ohne Internet spielen</h2><p class="leise" id="offlineStand">Wird geprüft …</p>
-      <button class="knopf still" data-tu="alleLaden" hidden>Alle Töne laden</button></div>
-    ${ich.admin ? `<div class="karte"><h2>Familie</h2><div class="liste" id="logins"><p class="leise">Wird geladen …</p></div></div>
-    <form class="karte" id="neu"><h2>Neues Login</h2>
+    <div class="karte"><h2>${sicher(ich.name)}</h2><p class="leise">${ich.admin ? 'Du verwaltisch Grüüsch und Logins.' : 'Vil Spass bim Spile!'}</p>
+      <button class="knopf still" data-tu="raus">Abmälde</button></div>
+    ${ich.admin && !(ich.stand >= STAND) ? '<div class="karte"><h2>Google-Skript aktualisiere</h2><p>Ranglischte und Favorite werded erscht gspicheret, wänn i Apps Script de neu Code bereitgstellt isch.</p></div>' : ''}
+    <div class="karte"><h2>Tön uf dem Grät</h2><p class="leise" id="offlineStand">Wird prüeft …</p>
+      <button class="knopf still" data-tu="alleLaden" hidden>Alli Tön lade</button>
+      <button class="knopf text" data-tu="toeneWeg" hidden>Tön vom Grät entferne</button></div>
+    ${ich.admin ? `<div class="karte"><h2>Familie</h2><div class="liste" id="logins"><p class="leise">Wird glade …</p></div></div>
+    <form class="karte" id="neu"><h2>Neus Login</h2>
       <label>Name<input name="name" maxlength="30" autocomplete="off" required></label>
-      <label>Passwort <span class="leise">(mindestens 8 Zeichen)</span><input name="passwort" minlength="8" autocomplete="off" autocapitalize="none" required></label>
-      <button class="knopf">Login erstellen</button></form>` : ''}
-    <form class="karte" id="passwort"><h2>Mein Passwort ändern</h2>
-      <label>Bisheriges Passwort<input name="alt" type="password" autocomplete="current-password" required></label>
-      <label>Neues Passwort <span class="leise">(mindestens 8 Zeichen)</span><input name="neu" type="password" minlength="8" autocomplete="new-password" required></label>
-      <button class="knopf still">Passwort ändern</button></form>`, {
+      <label>Passwort <span class="leise">(mindeschtens 8 Zeiche)</span><input name="passwort" minlength="8" autocomplete="off" autocapitalize="none" required></label>
+      <button class="knopf">Login erstelle</button></form>` : ''}
+    <form class="karte" id="passwort"><h2>Mis Passwort ändere</h2>
+      <label>Bisherigs Passwort<input name="alt" type="password" autocomplete="current-password" required></label>
+      <label>Neus Passwort <span class="leise">(mindeschtens 8 Zeiche)</span><input name="neu" type="password" minlength="8" autocomplete="new-password" required></label>
+      <button class="knopf still">Passwort ändere</button></form>`, {
     zurueck: zeigeStart,
-    raus: () => { if (!offen().length || confirm('Einige Ergebnisse sind noch nicht übertragen. Sie bleiben auf diesem Gerät, bis du dich wieder anmeldest. Trotzdem abmelden?')) abmelden(); },
+    raus: () => { if (!offen().length || confirm('Es paar Ergebnis sind nonig überträit. Si bliibed uf dem Grät, bis di wider aamäldisch. Trotzdem abmälde?')) abmelden(); },
+    toeneWeg: async () => {
+      if (!confirm('Alli Tön vo dem Grät entferne? Im Google Drive bliibed si. Zum Spile werded si wider glade, defür bruuchts Internet.')) return;
+      if (window.caches) await caches.delete('wtd-toene');
+      aufGeraet.clear();
+      if (meine !== ansicht) return;
+      offlineStand();
+      hinweis('D Tön sind entfernt.');
+    },
     alleLaden: async k => {
       k.disabled = true;
       navigator.storage?.persist?.().catch(() => {});
@@ -825,50 +875,53 @@ function zeigeKonto() {
       }));
       if (meine !== ansicht) return;
       k.disabled = false;
-      hinweis(fehler ? fehler.message : 'Alle Töne sind auf diesem Gerät.');
+      hinweis(fehler ? fehler.message : 'Alli Tön sind uf dem Grät.');
     },
     sperren: k => arbeite(k, '…', async () => { await server('loginAktiv', { name: k.dataset.name, aktiv: k.dataset.aktiv !== 'ja' }); await logins(); }),
     neuesPasswort: k => {
-      const passwort = prompt(`Neues Passwort für ${k.dataset.name} (mindestens 8 Zeichen):`);
-      if (passwort) arbeite(k, '…', async () => { await server('loginPasswort', { name: k.dataset.name, passwort }); hinweis('Passwort geändert.'); });
+      const passwort = prompt(`Neus Passwort für ${k.dataset.name} (mindeschtens 8 Zeiche):`);
+      if (passwort) arbeite(k, '…', async () => { await server('loginPasswort', { name: k.dataset.name, passwort }); hinweis('Passwort gänderet.'); });
     }
   });
   const meine = ansicht;
-  function offlineStand() {
+  async function offlineStand() {
     const alle = mitTon(), da = alle.filter(t => aufGeraet.has(tonAdresse(t))).length;
-    $('#offlineStand').textContent = !alle.length ? 'Es gibt noch keine Töne.' : da === alle.length ? `Alle ${da} Töne sind auf diesem Gerät. Du kannst ohne Internet spielen.` : `${da} von ${alle.length} Tönen sind auf diesem Gerät. Lade die übrigen, solange du WLAN hast.`;
     $('[data-tu=alleLaden]').hidden = da === alle.length;
+    $('[data-tu=toeneWeg]').hidden = !da;
+    const mb = (await belegt() / 1e6).toFixed(1).replace('.', ',');
+    if (meine !== ansicht) return;
+    $('#offlineStand').innerHTML = !alle.length ? 'Es git no kei Tön.' : `<b>${da} vo ${alle.length} Tön · ${mb} MB</b><br>${da === alle.length ? 'Du chasch ohni Internet spile.' : 'Lad alli, solang WLAN häsch, dänn chasch au ohni Internet spile.'}`;
   }
   vorratAufraeumen().then(() => { if (meine === ansicht) offlineStand(); });
   async function logins() {
     const r = await server('logins');
     if (meine !== ansicht) return;
-    $('#logins').innerHTML = r.logins.filter(l => l.name !== ich.name).map(l => `<div class="eintrag" style="flex-wrap:wrap"><span>${sicher(l.name)}${l.aktiv ? '' : ' <span class="leise">(gesperrt)</span>'}</span>
-      <button class="knopf still klein" data-tu="neuesPasswort" data-name="${sicher(l.name)}">Passwort</button><button class="knopf still klein" data-tu="sperren" data-name="${sicher(l.name)}" data-aktiv="${l.aktiv ? 'ja' : ''}">${l.aktiv ? 'Sperren' : 'Freigeben'}</button></div>`).join('')
-      || '<p class="leise">Noch keine weiteren Logins.</p>';
+    $('#logins').innerHTML = r.logins.filter(l => l.name !== ich.name).map(l => `<div class="eintrag" style="flex-wrap:wrap"><span>${sicher(l.name)}${l.aktiv ? '' : ' <span class="leise">(gsperrt)</span>'}</span>
+      <button class="knopf still klein" data-tu="neuesPasswort" data-name="${sicher(l.name)}">Passwort</button><button class="knopf still klein" data-tu="sperren" data-name="${sicher(l.name)}" data-aktiv="${l.aktiv ? 'ja' : ''}">${l.aktiv ? 'Sperre' : 'Freigä'}</button></div>`).join('')
+      || '<p class="leise">No kei wiiteri Logins.</p>';
   }
   if (ich.admin) {
     logins().catch(e => { if (meine === ansicht) $('#logins').innerHTML = `<p class="leise">${sicher(e.message)}</p>`; });
     $('#neu').onsubmit = e => {
       e.preventDefault();
       const f = e.target;
-      arbeite($('.knopf', f), 'Einen Moment …', async () => { await server('loginNeu', { name: f.name.value, passwort: f.passwort.value }); f.reset(); hinweis('Login erstellt.'); await logins(); });
+      arbeite($('.knopf', f), 'En Momänt …', async () => { await server('loginNeu', { name: f.name.value, passwort: f.passwort.value }); f.reset(); hinweis('Login erstellt.'); await logins(); });
     };
   }
   $('#passwort').onsubmit = e => {
     e.preventDefault();
     const f = e.target;
-    arbeite($('.knopf', f), 'Einen Moment …', async () => {
+    arbeite($('.knopf', f), 'En Momänt …', async () => {
       const r = await server('passwort', { alt: f.alt.value, neu: f.neu.value });
       ich = { ...ich, ausweis: r.ausweis }; merke.setze('ich', ich);
-      f.reset(); hinweis('Passwort geändert.');
+      f.reset(); hinweis('Passwort gänderet.');
     });
   };
 }
 
 /* ===== Los ===== */
 if (!/^https?:\/\/.+/.test(SERVER)) {
-  zeige(`${welle()}<h1>Was tönt da?</h1><div class="karte" style="margin-top:20px"><h2>Fast fertig</h2><p>In der Datei «config.js» fehlt noch die Web-App-URL aus Google Apps Script.</p></div>`);
+  zeige(`${welle()}<h1>Was tönt da?</h1><div class="karte" style="margin-top:20px"><h2>Fascht fertig</h2><p>I de Datei «config.js» fählt no d Web-App-URL us Google Apps Script.</p></div>`);
 } else if (!ich) {
   zeigeLogin();
 } else {
