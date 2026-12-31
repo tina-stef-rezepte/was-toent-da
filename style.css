@@ -143,3 +143,16 @@ input.codefeld:not([type=checkbox]) { font-size: 1.8rem; letter-spacing: .3em; t
 .druecker:disabled { background: var(--feld); border-color: var(--rand); box-shadow: none; opacity: .7; }
 .druecker.dran { background: #fff; border-color: var(--gelb); color: #a81f27; font-size: 1.4rem; opacity: 1; }
 .knopf.gut { background: var(--gut); }
+
+/* Stufe 8: Lautstärke, Zeit, Bilder zu den Spielarten */
+.laut { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 14px 0; padding: 12px 14px; border: 1px solid var(--gelb); border-radius: 12px; font-size: .95rem; line-height: 1.35; }
+.laut svg { flex: none; width: 28px; height: 28px; color: var(--gelb); }
+.laut span { flex: 1; min-width: 0; flex-basis: calc(100% - 60px); }
+.laut .knopf { flex: 1 0 100%; margin: 0; }
+.arten .modus { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: center; }
+.arten .modus svg { grid-row: 1 / 3; width: 40px; height: 40px; }
+#uhr { height: 10px; }
+#rest { margin: 6px 0 0; font-variant-numeric: tabular-nums; }
+.knapp { animation: knapp .5s infinite alternate; }
+.knapp i { background: var(--rot); }
+@keyframes knapp { to { opacity: .35; } }
