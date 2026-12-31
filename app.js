@@ -1,5 +1,5 @@
 'use strict';
-/* Was tönt da? Schwiizer Soundquiz – App, Stufe 6: Startseite aufgeräumt, Spiel mit einem Handy */
+/* Was tönt da? Schwiizer Soundquiz – App, Stufe 7: Buzzer mit mehreren Handys */
 
 const $ = (auswahl, in_ = document) => in_.querySelector(auswahl);
 const $$ = (auswahl, in_ = document) => [...in_.querySelectorAll(auswahl)];
@@ -44,6 +44,7 @@ const MELDUNGEN = { // das Google-Skript antwortet auf Hochdeutsch
   'Dieses Spiel läuft schon.': 'Das Spiel lauft scho.',
   'Dieses Spiel ist schon voll.': 'Das Spiel isch scho voll.',
   'Du bist in diesem Spiel nicht dabei.': 'Du bisch i dem Spiel nöd debie.',
+  'Es braucht mindestens zwei Handys.': 'Es bruucht mindeschtens zwei Handys.',
   'Zu spät, die Frage ist schon aufgelöst.': 'Z’spaat, d Frag isch scho uufglöst.',
   'Zu viele Fehlversuche. Bitte in 15 Minuten nochmals versuchen.': 'Z’viel Fählversüech. Bitte probiers i 15 Minutä nomal.'
 };
@@ -271,7 +272,7 @@ const MODI = [
 const zaehlt = m => m.gruppe === 'solo' && m.art === 'wahl';
 const GRUPPEN = {
   duell: { titel: 'Wer spielt?', wort: 'Spieler', von: 2, bis: 2 },
-  runde: { titel: 'Wer spielt?', wort: 'Spieler', von: 2, bis: 6, hinweis: 'Di erscht Person fangt aa und hebt s Handy.' },
+  runde: { titel: 'Wer spielt?', wort: 'Spieler', von: 2, bis: 6, hinweis: 'Di erscht Person fangt aa und hät s’Handy i dä Hand.' },
   teams: { titel: 'Weli Teams?', wort: 'Team', von: 2, bis: 6 },
   party: { titel: 'Wer ratet mit?', wort: 'Spieler', von: 2, bis: 8 }
 };
@@ -285,7 +286,7 @@ function zeigeStart() {
   zeige(`${leiste('Schwiizer Soundquiz', '', `<button class="symbol" data-tu="konto" aria-label="Konto">${symbol('konto')}</button>`)}
     ${welle()}<h1 class="gross">Was tönt da?</h1><p class="motto">Tina &amp; Stef's Party-App</p>
     ${SZENE}
-    ${da.length ? `<div class="modi"><button class="modus breit" data-tu="live"><b>${LIVE.name}</b><span class="leise">${LIVE.text}</span></button>${MODI.filter(m => !m.versteckt).map(m => `<button class="modus" data-tu="modus" data-id="${m.id}"><b>${m.name}</b><span class="leise">${m.text}</span></button>`).join('')}</div>`
+    ${da.length ? `<div class="modi"><button class="modus breit" data-tu="live"><b>${HANDYS.name}</b><span class="leise">${HANDYS.text}</span></button>${MODI.filter(m => !m.versteckt).map(m => `<button class="modus" data-tu="modus" data-id="${m.id}"><b>${m.name}</b><span class="leise">${m.text}</span></button>`).join('')}</div>`
     : `<div class="karte"><h2>No kei Tön</h2><p class="leise">${!netzDa || !navigator.onLine ? 'Du bisch offline, und uf dem Grät sind no kei Tön gspeicherät.' : ich.admin ? 'Lad dis erschtä Grüüsch ufä, dänn chas losgah.' : 'Sobald Grüüsch da sind, chasch spielä.'}</p></div>`}
     <div class="wer" style="margin:0 0 14px"><button class="knopf still" data-tu="rang">Ranglischtä</button><button class="knopf still" data-tu="favoriten">Favoritä</button></div>
     ${ich.admin ? '<button class="knopf still" data-tu="verwalten">Grüüsch verwaltä</button>' : ''}`,
@@ -307,7 +308,7 @@ function zeigeAuswahl(modus) {
       ${gruppe ? `<fieldset class="karte"><h2>${gruppe.titel}</h2>
         ${gruppe.bis > gruppe.von ? `<label>Aazahl<select name="anzahl">${Array.from({ length: gruppe.bis - gruppe.von + 1 }, (_, i) => i + gruppe.von).map(n => `<option ${n === gemerkt.length ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
         <div id="namen"></div>${gruppe.hinweis ? `<p class="leise">${gruppe.hinweis}</p>` : ''}</fieldset>` : ''}
-      ${zaehlt(modus) || modus === LIVE ? `<div class="karte"><label>${modus === LIVE ? 'Din Name' : 'Wer spielt? <span class="leise">(für d Ranglischtä)</span>'}<input name="spieler" maxlength="20" autocomplete="off" value="${sicher(merke.hole('spieler', ich.name))}"></label></div>` : ''}
+      ${zaehlt(modus) || modus.gruppe === 'live' ? `<div class="karte"><label>${modus.gruppe === 'live' ? 'Din Name' : 'Wer spielt? <span class="leise">(für d Ranglischtä)</span>'}<input name="spieler" maxlength="20" autocomplete="off" value="${sicher(merke.hole('spieler', ich.name))}"></label></div>` : ''}
       <div class="karte">
         <label>Alter<select name="alter">${ALTER.map(a => `<option value="${a}" ${a === wahl.alter ? 'selected' : ''}>${a >= 18 ? 'Erwachseni' : `Alli ${alterText(a)}`}</option>`).join('')}</select></label>
         <fieldset><legend>Schwierigkeit</legend><div class="chips" id="stufen">${STUFEN.map((s, i) => `<label class="chip"><input type="checkbox" value="${i + 1}" ${ohneStufe.has(i + 1) ? '' : 'checked'}>${s}</label>`).join('')}</div></fieldset>
@@ -318,7 +319,7 @@ function zeigeAuswahl(modus) {
       ${modus.waehltAnzahl ? `<div class="karte"><label>Wie viel Grüüsch?<select name="menge">${MENGEN.map(n => `<option value="${n}" ${n === merke.hole('menge', FRAGEN) ? 'selected' : ''}>${n || 'Alli'}</option>`).join('')}</select></label></div>` : ''}
       <button class="knopf" data-start></button>
     </form>`, {
-    zurueck: modus === LIVE ? zeigeLive : zeigeStart,
+    zurueck: modus.gruppe === 'live' ? zeigeLive : zeigeStart,
     alle: () => { const k = kategorien(da); k.some(x => ohne.has(x)) ? k.forEach(x => ohne.delete(x)) : k.forEach(x => ohne.add(x)); male(); }
   });
 
@@ -341,7 +342,7 @@ function zeigeAuswahl(modus) {
   const zaehle = () => {
     const n = fragenZahl(), knopf = $('[data-start]');
     knopf.disabled = !n;
-    knopf.textContent = n ? `Spiel startä (${n} ${n === 1 ? 'Frag' : 'Fragä'})`.replace('Spiel startä', modus === LIVE ? 'Spiel eröffnä' : 'Spiel startä') : passend().length ? 'Z’wenig Grüüsch für so viel Teams' : 'Kei passendi Grüüsch';
+    knopf.textContent = n ? `Spiel startä (${n} ${n === 1 ? 'Frag' : 'Fragä'})`.replace('Spiel startä', modus.gruppe === 'live' ? 'Spiel eröffnä' : 'Spiel startä') : passend().length ? 'Z’wenig Grüüsch für so viel Teams' : 'Kei passendi Grüüsch';
   };
   const male = () => {
     if (!modus.alles) {
@@ -382,7 +383,7 @@ function zeigeAuswahl(modus) {
     const spieler = f.spieler ? f.spieler.value.trim() || ich.name.slice(0, 20) : '';
     if (spieler) merke.setze('spieler', spieler);
     const auswahl = { modus, spieler, liste: passend(), anzahl: fragenZahl(), alter: Number(f.alter.value), namen };
-    if (modus === LIVE) arbeite($('[data-start]'), 'Än Momänt …', () => eroeffneLive(auswahl));
+    if (modus.gruppe === 'live') arbeite($('[data-start]'), 'Än Momänt …', () => eroeffneLive(auswahl));
     else starteSpiel(auswahl);
   };
   if (gruppe) maleNamen();
@@ -588,9 +589,9 @@ const raterVon = spiel => spiel.namen.map((n, i) => i).filter(i => i !== spiel.f
 /** Zwischenseite, damit beim Weitergeben niemand die nächste Lösung sieht. */
 function zeigeUebergabe(spiel) {
   const wer = sicher(spiel.namen[spiel.fragt]), rater = raterVon(spiel);
-  rundeRahmen(spiel, `<h2 class="mitte">${wer} hebt s Handy</h2>
-    <p class="mitte leise">Uf de nächschtä Siitä staht d Lösig. ${rater.length === 1 ? `${sicher(spiel.namen[rater[0]])} dörf` : 'Di anderä dörfed'} nöd luegä!</p>
-    <button class="knopf" data-tu="los">Ich bi ${wer}</button>`, { los: () => zeigeRunde(spiel) });
+  rundeRahmen(spiel, `<h2 class="mitte">${wer} hät s’Handy i dä Hand</h2>
+    <p class="mitte leise">Uf de nächschtä Sietä staht d Lösig. ${rater.length === 1 ? `${sicher(spiel.namen[rater[0]])} dörf` : 'Di anderä dörfed'} nöd luegä!</p>
+    <button class="knopf" data-tu="los">Ich bin ${wer}</button>`, { los: () => zeigeRunde(spiel) });
   lade(spiel, spiel.fragen[spiel.nr]).catch(() => {});
 }
 function zeigeRunde(spiel) {
@@ -644,7 +645,7 @@ function zeigeRundeLoesung(spiel, rater) {
   rundeRahmen(spiel, `<h2 class="mitte">${richtig ? `Genau! +${PUNKTE} Pünkt für ${name}` : 'Schad!'}</h2>
     <div id="loesung"><h3>Das isch gsi: ${sicher(t.name)}</h3>${t.wissen ? `<p class="leise">${sicher(t.wissen)}</p>` : ''}${sternKnopf(t)}</div>
     <button class="knopf still" data-tu="spielen">Nomal losä</button>
-    ${letzte ? '' : `<p class="mitte">${richtig ? `Gib s Handy wieter: ${name} stellt di nächschti Frag.` : `${name} stellt nomal e Frag.`}</p>`}
+    ${letzte ? '' : `<p class="mitte">${richtig ? `Gib s’Handy wieter: ${name} stellt di nächschti Frag.` : `${name} stellt nomal e Frag.`}</p>`}
     <button class="knopf" data-tu="weiter">${letzte ? 'Zum Ergebnis' : 'Nächschti Frag'}</button>`, {
     stern: k => { sternSchalten(t); k.outerHTML = sternKnopf(t); },
     spielen: () => umschalten(),
@@ -681,9 +682,11 @@ function zeigeErgebnis(spiel) {
 
 /* ===== Spielen mit mehreren Handys =====
    Ein Handy leitet das Spiel und spielt die Töne ab. Alle holen sich den Stand laufend vom Server. */
-const LIVE = { id: 'handys', name: 'Mit mehrerä Handys', text: 'De Ton chunnt us dim Handy, alli tippäd uf ihrem eignä', art: 'wahl', gruppe: 'live' };
+const LIVE = { id: 'handys', name: 'Alli tippäd', text: 'Vier Antwortä. De Ton chunnt us dim Handy, alli tippäd uf ihrem eignä.', art: 'wahl', gruppe: 'live' };
+const BUZZER = { id: 'buzzer', name: 'Buzzer', text: 'Wer zerscht druckt, seit d Antwort. Wer richtig liit, spielt s nächschti Grüüsch ab.', art: 'offen', gruppe: 'live', waehltAnzahl: true };
+const HANDYS = { name: 'Mit mehrerä Handys', text: 'Eine eröffnet, di anderä trättäd mit em Code bii' };
 const LIVE_ZEIT = 25, LIVE_GEDULD = 6; // Sekunden zum Antworten, danach Zugabe für langsames Netz
-const LIVE_STAND = 5;
+const LIVE_STAND = 5, BUZZER_STAND = 7;
 let live = null;
 function geraetId() {
   let id = merke.hole('geraet', '');
@@ -694,15 +697,16 @@ const warte = ms => new Promise(ja => setTimeout(ja, ms));
 
 function zeigeLive() {
   const neu = ich.stand >= LIVE_STAND;
-  zeige(`${leiste(LIVE.name, zurueckKnopf())}${welle()}
-    ${neu ? '' : `<div class="karte"><p>Für das Spiel bruuchts s neuä Google-Skript.</p></div>`}
-    <div class="karte"><h2>Spiel eröffnä</h2><p class="leise">Dis Handy spielt d Grüüsch ab und zeigt en Code. Du spielsch sälber au mit.</p>
-      <button class="knopf" data-tu="neu" ${neu && spielbar().length ? '' : 'disabled'}>Neus Spiel</button></div>
+  const buzzer = ich.stand >= BUZZER_STAND;
+  zeige(`${leiste(HANDYS.name, zurueckKnopf())}${welle()}
+    ${buzzer ? '' : `<div class="karte"><p>${neu ? 'Für de Buzzer' : 'Für das Spiel'} bruuchts s neuä Google-Skript.</p></div>`}
+    <div class="karte"><h2>Spiel eröffnä</h2><p class="leise">Dis Handy zeigt en Code für di anderä. Du spielsch sälber au mit.</p>
+      <div class="arten">${[['neu', LIVE, neu], ['buzzer', BUZZER, buzzer]].map(([tu, m, geht]) => `<button type="button" class="modus" data-tu="${tu}" ${geht && spielbar().length ? '' : 'disabled'}><b>${m.name}</b><span class="leise">${m.text}</span></button>`).join('')}</div></div>
     <form class="karte"><h2>Biiträtä</h2>
       <label>Code<input name="code" class="codefeld" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" placeholder="1234" required></label>
       <label>Din Name<input name="name" maxlength="20" autocomplete="off" value="${sicher(merke.hole('spieler', ich.name))}" required></label>
       <button class="knopf" ${neu ? '' : 'disabled'}>Mitspielä</button></form>`, {
-    zurueck: zeigeStart, neu: () => zeigeAuswahl(LIVE)
+    zurueck: zeigeStart, neu: () => zeigeAuswahl(LIVE), buzzer: () => zeigeAuswahl(BUZZER)
   });
   const f = $('form'), meine = ansicht;
   f.onsubmit = e => {
@@ -718,12 +722,12 @@ function zeigeLive() {
 }
 /** Eröffnet ein Spiel mit der getroffenen Auswahl. */
 async function eroeffneLive(auswahl) {
-  const { code } = await server('liveNeu', { geraet: geraetId(), name: auswahl.spieler });
+  const { code } = await server('liveNeu', { geraet: geraetId(), name: auswahl.spieler, art: auswahl.modus.id });
   starteLive({ code, spiel: { ...auswahl, geladen: new Map() } });
 }
 
 function starteLive({ code, spiel = null }) {
-  const l = live = { code, spiel, leute: [], punkte: [], bild: '', zug: 0, v: '', stand: { phase: 'warten' } };
+  const l = live = { code, spiel, leute: [], punkte: [], bild: '', zug: 0, v: '', stand: { phase: 'warten', art: spiel?.modus.id } };
   // Bildschirm wach halten, damit niemand mitten im Spiel herausfällt
   const wach = async () => { if (live === l && !document.hidden) l.wach = await navigator.wakeLock?.request('screen').catch(() => null); };
   l.sichtbar = wach;
@@ -754,14 +758,7 @@ async function verfolge(l) {
       if (live !== l) return;
       netzHinweis(false);
       if (r.gleich) { await warte(300); continue; }
-      l.v = r.v; l.leute = r.leute; l.ich = r.ich; l.wahl = r.wahl;
-      if (!l.spiel) {
-        if (r.stand.phase === 'abbruch') { beendeLive(l); hinweis('S Spiel isch beändet wordä.'); return zeigeStart(); }
-        l.stand = r.stand; l.zug = r.zug;
-        if (r.meine !== null) l.meine = { zug: r.zug, wahl: r.meine };
-      }
-      maleLive(l);
-      if (l.spiel) pruefeAlle(l);
+      nimmStand(l, r);
     } catch (e) {
       if (live !== l) return;
       if (!e.netz && e.message === MELDUNGEN['Dieses Spiel gibt es nicht. Stimmt der Code?']) { beendeLive(l); hinweis('Das Spiel gits nümä.'); return zeigeStart(); }
@@ -769,6 +766,19 @@ async function verfolge(l) {
       await warte(2000);
     }
   }
+}
+function nimmStand(l, r) {
+  if (r.rv < l.rv) return; // eine ältere Antwort hat eine neuere überholt
+  l.v = r.v; l.rv = r.rv; l.leute = r.leute; l.ich = r.ich; l.wahl = r.wahl;
+  const buzzer = r.stand.art === 'buzzer';
+  if (!l.spiel || buzzer) {
+    if (r.stand.phase === 'abbruch') { beendeLive(l); hinweis('S Spiel isch beändet wordä.'); return zeigeStart(); }
+    l.stand = buzzer && r.stand.punkte ? { ...r.stand, punkte: r.stand.punkte.map(n => n * PUNKTE) } : r.stand;
+    l.zug = r.zug; l.ton = r.ton; l.naechster = r.naechster;
+    if (r.meine !== null) l.meine = { zug: r.zug, wahl: r.meine };
+  }
+  maleLive(l);
+  if (l.spiel && !buzzer) pruefeAlle(l);
 }
 const netzHinweis = an => { const n = $('#netz'); if (n) n.hidden = !an; };
 
@@ -783,11 +793,13 @@ const meineWahl = l => l.meine?.zug === l.zug ? l.meine.wahl : null;
 
 /** Zeichnet die passende Ansicht, oder frischt nur auf, was sich darin geändert hat. */
 function maleLive(l) {
-  const st = l.stand, bild = `${st.phase}-${l.zug}`;
+  const st = l.stand, buzzer = st.art === 'buzzer' && st.nr && st.phase !== 'ende';
+  const bild = [st.phase, l.zug, ...buzzer ? [st.fragt, st.dran, st.raus] : []].join('-');
   if (l.bild !== bild) {
     l.bild = bild;
     clearInterval(l.uhr);
-    ({ warten: liveWarten, bereit: liveBereit, frage: liveFrage, loesung: liveLoesung, ende: liveEnde })[st.phase]?.(l);
+    if (buzzer) maleBuzzer(l);
+    else ({ warten: liveWarten, bereit: liveBereit, frage: liveFrage, loesung: liveLoesung, ende: liveEnde })[st.phase]?.(l);
   }
   const leute = $('#leute');
   if (leute) leute.innerHTML = aktive(l).map(p => `<span class="marke ${p.i === l.ich ? 'da' : ''}">${sicher(p.name)}</span>`).join('') || '<span class="leise">Än Momänt …</span>';
@@ -803,10 +815,11 @@ const liveKopf = l => `<div class="reihe"><span>Frag ${l.stand.nr} vo ${l.stand.
 
 function liveWarten(l) {
   liveRahmen(l, l.spiel
-    ? `<h2 class="mitte">De Code für di anderä</h2><p class="code">${l.code}</p><p class="mitte leise">Uf em anderä Handy: «${LIVE.name}» → «Biiträtä»</p><div class="staende" id="leute"></div><button class="knopf" data-tu="los" disabled></button>`
+    ? `${l.stand.art === 'buzzer' ? '<p class="mitte leise">Buzzer</p>' : ''}<h2 class="mitte">De Code für di anderä</h2><p class="code">${l.code}</p><p class="mitte leise">Uf em anderä Handy: «${HANDYS.name}» → «Biiträtä»</p><div class="staende" id="leute"></div><button class="knopf" data-tu="los" disabled></button>`
     : '<h2 class="mitte">Du bisch debie!</h2><p class="mitte leise">Es gaht los, sobald alli da sind.</p><div class="staende" id="leute"></div>',
-  { los: k => arbeite(k, 'Än Momänt …', async () => { neueRunde(l); await naechsteFrage(l); }) });
+  { los: k => arbeite(k, 'Än Momänt …', () => starteRunde(l)) });
 }
+const starteRunde = l => { if (l.stand.art === 'buzzer') return starteBuzzer(l); neueRunde(l); return naechsteFrage(l); };
 function neueRunde(l) {
   l.fragen = ziehe(l.spiel.liste, l.spiel.anzahl);
   l.nr = 0;
@@ -953,7 +966,116 @@ function liveEnde(l) {
     ${l.spiel ? '<button class="knopf" data-tu="nochmals">Nomal spielä</button>' : `<p class="mitte leise">${sicher(leitung(l))} cha nomal e Rundi startä.</p>`}
     <button class="knopf still" data-tu="fertig">Zu de Spielmodi</button>`, {
     fertig: () => verlasseLive(l),
-    nochmals: k => arbeite(k, 'Än Momänt …', async () => { neueRunde(l); await naechsteFrage(l); })
+    nochmals: k => arbeite(k, 'Än Momänt …', () => starteRunde(l))
+  });
+}
+
+/* Buzzer: Alle Handys zeigen den Stand vom Server. Wer den Ton abspielt, wechselt nach jeder richtigen Antwort. */
+/** Schickt einen Spielzug und zeigt gleich den neuen Stand, ohne auf die nächste Abfrage zu warten. */
+async function buzzZug(l, was, daten = {}) {
+  const r = await server(was, { code: l.code, geraet: geraetId(), zug: l.zug, ...daten });
+  if (live === l) nimmStand(l, r);
+}
+const starteBuzzer = l => buzzZug(l, 'liveBuzzStart', { fragen: ziehe(l.spiel.liste, l.spiel.anzahl).map(t => ({ id: t.id, name: t.name })) });
+/** Das Geräusch zur laufenden Frage. Kennt dieses Handy es noch nicht, holt es die Liste neu. */
+async function buzzTon(id) {
+  if (!toene.some(t => t.id === id)) await listeHolen();
+  const t = toene.find(x => x.id === id);
+  if (!t) throw new Error(MELDUNGEN['Dieses Geräusch gibt es nicht mehr.']);
+  return t;
+}
+function maleBuzzer(l) {
+  const st = l.stand;
+  if (l.naechster && l.vorgeladen !== l.naechster) { // jedes Handy könnte als nächstes abspielen
+    l.vorgeladen = l.naechster;
+    buzzTon(l.naechster).then(tonHolen).catch(() => {});
+  }
+  if (st.phase === 'loesung') buzzLoesung(l);
+  else if (st.fragt === l.ich) buzzFrage(l);
+  else buzzRate(l);
+}
+const buzzName = (l, i) => sicher(l.leute[i]?.name);
+const buzzRaus = l => l.stand.raus.length ? `<p class="mitte leise">Falsch gratet: ${l.stand.raus.map(i => buzzName(l, i)).join(', ')}</p>` : '';
+
+/** Das Handy, das den Ton abspielt und als einziges die Lösung zeigt. */
+function buzzFrage(l) {
+  const st = l.stand, zug = l.zug, dran = st.phase === 'dran', neu = l.liegt !== zug;
+  if (neu) l.gehoert = false;
+  const urteil = was => k => arbeite(k, 'Än Momänt …', () => buzzZug(l, 'liveUrteil', { urteil: was }));
+  weiterspielen = !dran && !neu;
+  liveRahmen(l, `${liveKopf(l)}
+    <div class="geheim"><span class="leise">Nu für dich: d Lösig</span><b>${sicher(l.ton?.name)}</b></div>
+    ${dran ? `<h2 class="mitte">${buzzName(l, st.dran)} isch dra!</h2><p class="mitte leise">Stimmt d Antwort?</p>
+      <div class="wer"><button class="knopf gut" data-tu="richtig">Richtig</button><button class="knopf" data-tu="falsch">Falsch</button></div>
+      ${l.gehoert ? '' : '<button class="knopf text" data-tu="frueh">Z’früeh druckt, wieter</button>'}`
+    : `<button class="abspielen" data-tu="spielen" aria-label="Grüüsch abspielä" ${neu ? 'disabled' : ''}>${symbol(spieler.paused ? 'spiel' : 'stopp')}</button>
+      <p class="mitte leise" id="stand">${neu ? 'De Ton wird gladä …' : 'Aatippä zum Abspielä'}</p>
+      <button class="knopf still" data-tu="nochmals" hidden>Nomal ladä</button>
+      ${buzzRaus(l)}<h2 class="mitte">Wer druckt zerscht?</h2>
+      <button class="knopf still" data-tu="aufloesen">Niemer weisses</button>`}`, {
+    spielen: () => { l.gehoert = true; umschalten(); },
+    richtig: urteil('richtig'), falsch: urteil('falsch'), frueh: urteil('zurueck'), aufloesen: urteil('aufloesen'),
+    nochmals: bereite
+  });
+  weiterspielen = false;
+  const meine = ansicht;
+  async function bereite() {
+    if ($('[data-tu=nochmals]')) $('[data-tu=nochmals]').hidden = true;
+    try {
+      const t = await buzzTon(l.ton.id), blob = await tonHolen(t);
+      if (live !== l || l.zug !== zug || l.stand.fragt !== l.ich) return;
+      if (l.liegt !== zug) { lege(blob); l.liegt = zug; }
+      if (!$('.abspielen')) return;
+      $('.abspielen').disabled = false;
+      $('#stand').textContent = `Aatippä zum Abspielä · ${zeit(Math.round(t.dauer))}`;
+    } catch (e) {
+      if (ansicht !== meine || !$('#stand')) return;
+      $('#stand').textContent = e.message;
+      $('[data-tu=nochmals]').hidden = false;
+    }
+  }
+  if (neu) bereite();
+}
+
+/** Alle anderen: der Buzzer. */
+function buzzRate(l) {
+  const st = l.stand, dran = st.phase === 'dran', ich = st.dran === l.ich, raus = st.raus.includes(l.ich), wer = buzzName(l, st.fragt);
+  liveRahmen(l, `${liveKopf(l)}
+    <h2 class="mitte" aria-live="polite">${ich ? 'Du bisch dra!' : dran ? `${buzzName(l, st.dran)} isch dra` : raus ? 'Leider falsch' : 'Ohrä spitzä!'}</h2>
+    <button class="druecker ${ich ? 'dran' : ''}" data-tu="druck" ${dran || raus ? 'disabled' : ''}>${ich ? 'Säg d Antwort luut!' : 'Druckä!'}</button>
+    <p class="mitte leise">${ich ? `${wer} seit, öb s stimmt.` : dran ? 'Wartä, bis d Antwort da isch.' : raus ? 'Jetzt sind di anderä dra.' : `${wer} spielt s Grüüsch ab. Druck, sobald dus kännsch.`}</p>
+    ${buzzRaus(l)}
+    ${l.spiel && !dran ? `<button class="knopf text" data-tu="ueberspringen">${wer} isch nümä da? Überspringä</button>` : ''}`, {
+    druck: async k => {
+      k.disabled = true;
+      k.textContent = 'Gsendet …';
+      try { await buzzZug(l, 'liveBuzz'); }
+      catch (e) { hinweis(e.message); }
+      if (live === l && k.isConnected) { l.bild = ''; maleLive(l); }
+    },
+    ueberspringen: k => { if (confirm(`${l.leute[st.fragt].name} überspringä?`)) arbeite(k, 'Än Momänt …', () => buzzZug(l, 'liveUeberspringen', { wer: st.fragt })); }
+  });
+  if (ich) navigator.vibrate?.(200);
+}
+
+function buzzLoesung(l) {
+  const st = l.stand, ich = st.fragt === l.ich, letzte = st.nr >= st.anzahl, t = toene.find(x => x.id === l.ton?.id);
+  if (l.gemerkt !== l.zug && l.ton) {
+    l.gemerkt = l.zug;
+    merke.setze('gehoert', [...new Set([...merke.hole('gehoert', []), l.ton.id])]);
+  }
+  liveRahmen(l, `${liveKopf(l)}
+    <h2 class="mitte">${st.gewinner < 0 ? 'Niemer häts gwüsst' : st.gewinner === l.ich ? `Genau! +${PUNKTE} Pünkt` : `${buzzName(l, st.gewinner)} häts gwüsst!`}</h2>
+    <div id="loesung"><h3>Das isch gsi: ${sicher(l.ton?.name)}</h3>${t?.wissen ? `<p class="leise">${sicher(t.wissen)}</p>` : ''}${t ? sternKnopf(t) : ''}</div>
+    ${liveRang(l)}
+    ${l.liegt === l.zug ? '<button class="knopf still" data-tu="spielen">Nomal losä</button>' : ''}
+    ${ich ? `${letzte ? '' : '<p class="mitte">Du spielsch s nächschti Grüüsch ab.</p>'}<button class="knopf" data-tu="weiter">${letzte ? 'Zum Ergebnis' : 'Nächschts Grüüsch'}</button>`
+    : `<p class="mitte leise">${buzzName(l, st.fragt)} ${letzte ? 'macht wieter.' : 'spielt s nächschti Grüüsch ab.'}</p>`}
+    ${l.spiel && !ich ? `<button class="knopf text" data-tu="ueberspringen">${buzzName(l, st.fragt)} isch nümä da? Überspringä</button>` : ''}`, {
+    stern: k => { sternSchalten(t); k.outerHTML = sternKnopf(t); },
+    spielen: () => umschalten(),
+    weiter: k => arbeite(k, 'Än Momänt …', () => buzzZug(l, 'liveWeiter')),
+    ueberspringen: k => { if (confirm(`${l.leute[st.fragt].name} überspringä?`)) arbeite(k, 'Än Momänt …', () => buzzZug(l, 'liveUeberspringen', { wer: st.fragt })); }
   });
 }
 
@@ -1215,7 +1337,7 @@ function zeigeKonto() {
   zeige(`${leiste('Konto', zurueckKnopf())}
     <div class="karte"><h2>${sicher(ich.name)}</h2><p class="leise">${ich.admin ? 'Du verwaltisch Grüüsch und Logins.' : 'Viel Spass bim Spielä!'}</p>
       <button class="knopf still" data-tu="raus">Abmäldä</button></div>
-    ${ich.admin && !(ich.stand >= LIVE_STAND) ? '<div class="karte"><h2>Google-Skript aktualisierä</h2><p>S Spielä mit mehrerä Handys gaht erscht, wänn i Apps Script de neu Code bereitgstellt isch.</p></div>' : ''}
+    ${ich.admin && !(ich.stand >= BUZZER_STAND) ? '<div class="karte"><h2>Google-Skript aktualisierä</h2><p>De Buzzer gaht erscht, wänn i Apps Script de neu Code bereitgstellt isch.</p></div>' : ''}
     <div class="karte"><h2>Tön uf dem Grät</h2><p class="leise" id="offlineStand">Wird prüeft …</p>
       <button class="knopf still" data-tu="alleLaden" hidden>Alli Tön ladä</button>
       <button class="knopf text" data-tu="toeneWeg" hidden>Tön vom Grät entfernä</button></div>

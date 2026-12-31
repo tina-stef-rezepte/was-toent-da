@@ -132,3 +132,14 @@ input.codefeld:not([type=checkbox]) { font-size: 1.8rem; letter-spacing: .3em; t
 /* Stufe 6: Losen und weitergeben */
 .geheim { margin: 14px 0 4px; padding: 14px; border: 2px dashed var(--gelb); border-radius: 12px; text-align: center; }
 .geheim b { display: block; margin-top: 4px; font-size: 1.4rem; line-height: 1.25; }
+
+/* Stufe 7: Buzzer */
+.arten { display: grid; gap: 10px; margin-top: 12px; }
+.arten .modus { min-height: 0; background: var(--feld); }
+.arten .modus:last-child { border-left-color: var(--gelb); }
+.arten .modus:disabled { opacity: .5; }
+.druecker { display: block; width: min(68vw, 250px); aspect-ratio: 1; margin: 18px auto; padding: 16px; border: 8px solid #fff; border-radius: 50%; background: var(--rot); color: #fff; font-size: 1.9rem; font-weight: 750; line-height: 1.2; box-shadow: 0 10px 0 #8e1e25; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.druecker:active { transform: translateY(6px); box-shadow: 0 4px 0 #8e1e25; }
+.druecker:disabled { background: var(--feld); border-color: var(--rand); box-shadow: none; opacity: .7; }
+.druecker.dran { background: #fff; border-color: var(--gelb); color: #a81f27; font-size: 1.4rem; opacity: 1; }
+.knopf.gut { background: var(--gut); }
