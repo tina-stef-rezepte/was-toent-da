@@ -193,14 +193,20 @@ function lege(blob) {
 function stoppe() { clearTimeout(schleifeUhr); schleife = schleifeUhr = null; spieler.pause(); }
 /* Wiederholung: Ist «schleife» gesetzt, beginnt das Geräusch nach einer Pause von vorne, solange «schleife(dauer)» zustimmt. */
 const SCHLEIFE_PAUSE = 2000;
-let schleife = null, schleifeUhr = null;
-function wiederhole(darf) {
+const WIEDERHOLUNGEN = 5; // danach ist Ruhe, falls jemand das Handy weglegt
+let schleife = null, schleifeUhr = null, schleifeRest = 0;
+/** Spielt ab und wiederholt. Läuft schon etwas, hält der gleiche Knopf an. */
+function wiederhole(darf = () => true, anzahl = WIEDERHOLUNGEN) {
+  if (!spieler.paused || schleifeUhr) return umschalten();
   umschalten();
   schleife = darf;
+  schleifeRest = anzahl;
 }
+/** Keine weitere Wiederholung. Was gerade läuft, darf fertig spielen. */
+function schleifeAus() { clearTimeout(schleifeUhr); schleife = schleifeUhr = null; knopfZeigen(); }
 spieler.addEventListener('ended', () => {
   schleifeUhr = null;
-  if (!schleife || !schleife(spieler.duration + SCHLEIFE_PAUSE / 1000)) { schleife = null; return; }
+  if (!schleife || schleifeRest-- <= 0 || !schleife(spieler.duration + SCHLEIFE_PAUSE / 1000)) { schleife = null; return; }
   schleifeUhr = setTimeout(() => {
     schleifeUhr = null;
     if (!schleife || !schleife(spieler.duration)) { stoppe(); knopfZeigen(); return; }
@@ -463,7 +469,7 @@ function zeigeFrage(spiel) {
   const { modus, namen } = spiel, t = spiel.fragen[spiel.nr], anzahl = spiel.fragen.length;
   const duell = modus.gruppe === 'duell', wahl = modus.art === 'wahl';
   const team = modus.gruppe === 'teams' ? spiel.nr % namen.length : 0;
-  let wer = duell ? -1 : team, fertig = false, gehoert = false, uhr; // «wer» bekommt die Punkte
+  let wer = duell ? -1 : team, fertig = false, aufgedeckt = false, gehoert = false, uhr; // «wer» bekommt die Punkte
 
   zeige(`${leiste(modus.name, zurueckKnopf('Spiel beenden'))}${welle()}
     <div class="karte">
@@ -498,7 +504,9 @@ function zeigeFrage(spiel) {
         $$('.antwort, .buzz, [data-tu=aufdecken]').forEach(k => { k.disabled = false; });
         if (modus.zeit) starteUhr();
       }
-      umschalten(!fertig && modus.kurz);
+      // Aufgelöst, im Duell gedrückt oder nur 3 Sekunden: einmal genügt
+      if (fertig || aufgedeckt || modus.kurz || (duell && wer >= 0)) umschalten(!fertig && modus.kurz);
+      else wiederhole();
     },
     buzz: k => {
       wer = Number(k.dataset.wer);
@@ -567,6 +575,8 @@ function zeigeFrage(spiel) {
   }
   /** Freies Raten und Party: Lösung zeigen, dann fragen, wer sie wusste. */
   function decke() {
+    aufgedeckt = true;
+    schleifeAus();
     $('[data-tu=aufdecken]').hidden = true;
     $('#frage').hidden = true;
     zeigeLoesung(`Das war: ${sicher(t.name)}`);
@@ -586,6 +596,7 @@ function zeigeFrage(spiel) {
   }
   function schliesse(titel) {
     fertig = true;
+    schleifeAus();
     clearInterval(uhr);
     if (modus.zeit) $('#stand').textContent = 'Antippen, um es nochmals zu hören';
     if (modus.kurz) $('#stand').textContent = 'Antippen für das ganze Geräusch';
@@ -627,7 +638,7 @@ function zeigeRunde(spiel) {
     ${zuZweit ? `<button class="knopf" data-tu="richtig" data-wer="${rater[0]}" disabled>Richtig!</button>`
     : `<div class="wer">${rater.map(i => `<button class="knopf" data-tu="richtig" data-wer="${i}" disabled>${sicher(spiel.namen[i])}</button>`).join('')}</div>`}
     <button class="knopf still" data-tu="aufgeben" disabled>${zuZweit ? `${name} weiss es nicht` : 'Niemand weiss es'}</button>`, {
-    spielen: () => { $$('[data-tu=richtig], [data-tu=aufgeben]').forEach(k => { k.disabled = false; }); umschalten(); },
+    spielen: () => { $$('[data-tu=richtig], [data-tu=aufgeben]').forEach(k => { k.disabled = false; }); wiederhole(); },
     richtig: k => zeigeRundeLoesung(spiel, Number(k.dataset.wer)),
     aufgeben: () => zeigeRundeLoesung(spiel, -1),
     nochmals: bereite,
@@ -872,9 +883,9 @@ function liveBereit(l) {
       await (l.nr < l.fragen.length ? naechsteFrage(l) : beendeRunde(l));
     }),
     spielen: async k => {
-      if (l.sendet) return umschalten();
+      if (l.sendet) return wiederhole();
       l.sendet = true;
-      umschalten(); // sofort, sonst verweigert das iPhone den Ton
+      wiederhole(); // sofort, sonst verweigert das iPhone den Ton
       const antworten = antwortenZu(t, l.spiel.alter);
       try {
         await setze(l, { phase: 'frage', nr: l.nr + 1, anzahl: l.fragen.length, punkte: l.punkte, antworten });
@@ -905,7 +916,7 @@ function liveBereit(l) {
 }
 
 function liveFrage(l) {
-  const lief = !spieler.paused; // der Ton soll beim Umbau der Seite weiterlaufen
+  const lief = !spieler.paused || !!schleifeUhr; // der Ton soll beim Umbau der Seite weiterlaufen
   const schon = meineWahl(l);
   weiterspielen = l.spiel && lief;
   liveRahmen(l, `${liveKopf(l)}
@@ -915,7 +926,7 @@ function liveFrage(l) {
     <div class="antworten">${l.stand.antworten.map((a, i) => `<button class="antwort ${schon === i ? 'gwaehlt' : ''}" data-tu="antwort" data-nr="${i}" ${schon === null ? '' : 'disabled'}><b>${'ABCD'[i]}</b><span>${sicher(a)}</span><span></span></button>`).join('')}</div>
     <p class="mitte leise" id="stand"></p><p class="mitte leise" id="fertig"></p>
     ${l.spiel ? '<button class="knopf still" data-tu="aufloesen">Jetzt auflösen</button>' : ''}`, {
-    spielen: () => umschalten(),
+    spielen: () => wiederhole(),
     aufloesen: k => arbeite(k, 'Einen Moment …', () => loeseAuf(l)),
     antwort: async k => {
       const wahl = Number(k.dataset.nr), zug = l.zug;
@@ -1063,7 +1074,7 @@ function buzzFrage(l) {
     if (!spieler.paused || schleifeUhr) return umschalten();
     l.gehoert = true;
     if (l.uhrStand.zeit) piepse('still'); // das iPhone erlaubt spätere Töne nur nach einem Antippen
-    wiederhole(darfWiederholen(l, zug));
+    wiederhole(darfWiederholen(l, zug), Infinity);
     if (l.uhrStand.zeit && !l.uhrStand.laeuft) buzzZug(l, 'liveTon').catch(e => hinweis(e.message));
   };
   weiterspielen = !dran && !neu;
