@@ -86,7 +86,7 @@ details > * + * { margin-top: 12px; }
 /* Stufe 2: Spielmodi */
 .modi { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
 .modus { display: flex; flex-direction: column; gap: 4px; min-height: 104px; padding: 14px; border: 0; border-left: 4px solid var(--rot); border-radius: 12px; background: var(--karte); text-align: left; }
-.modus:nth-child(4n+2), .modus:nth-child(4n+3) { border-left-color: #fff; }
+.modus:nth-child(4n+3), .modus:nth-child(4n+4) { border-left-color: #fff; }
 .modus .leise { font-size: .86rem; line-height: 1.35; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .chip { display: flex; align-items: center; min-height: 44px; padding: 8px 16px; border: 2px solid transparent; border-radius: 99px; background: var(--feld); font-weight: 500; cursor: pointer; }
@@ -118,7 +118,8 @@ form > fieldset.karte { margin-top: 14px; }
 .szene { display: block; width: calc(100% + 32px); margin: -14px -16px 16px; }
 
 /* Stufe 5: mehrere Handys */
-.modus.breit { grid-column: 1 / -1; min-height: 0; border-left-color: var(--gelb); }
+.modus.breit { grid-column: 1 / -1; min-height: 0; padding: 18px 16px; border-left-color: var(--gelb); }
+.modus.breit b { font-size: 1.25rem; }
 .code { text-align: center; font-size: 3.6rem; font-weight: 750; line-height: 1; letter-spacing: .14em; text-indent: .14em; }
 input.codefeld:not([type=checkbox]) { font-size: 1.8rem; letter-spacing: .3em; text-align: center; }
 #leute { justify-content: center; }
@@ -127,3 +128,7 @@ input.codefeld:not([type=checkbox]) { font-size: 1.8rem; letter-spacing: .3em; t
 .antwort.gwaehlt { background: #fff; color: #a81f27; border-color: var(--gelb); font-weight: 650; }
 .antwort.gwaehlt b { color: #a81f27; }
 .wer-was { margin-top: 6px; }
+
+/* Stufe 6: Losen und weitergeben */
+.geheim { margin: 14px 0 4px; padding: 14px; border: 2px dashed var(--gelb); border-radius: 12px; text-align: center; }
+.geheim b { display: block; margin-top: 4px; font-size: 1.4rem; line-height: 1.25; }
