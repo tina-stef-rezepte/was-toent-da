@@ -256,7 +256,7 @@ function zeigeLogin() {
 const VERGANGEN = ['70er', '80er', '90er', '2000er'];
 const MODI = [
   { id: 'duell', name: 'Duell', text: 'Wer kännts zerscht?', art: 'wahl', gruppe: 'duell' },
-  { id: 'runde', name: 'Losä und wiitergä', text: 'Eis Handy: Wer richtig ratet, stellt di nächschti Frag', art: 'offen', gruppe: 'runde', waehltAnzahl: true },
+  { id: 'runde', name: 'Losä und wietergäh', text: 'Eis Handy: Wer richtig ratet, stellt di nächschti Frag', art: 'offen', gruppe: 'runde', waehltAnzahl: true },
   { id: 'nostalgie', name: 'Nostalgierundi', text: 'Weisch no?', art: 'wahl', gruppe: 'solo', nur: t => VERGANGEN.includes(t.jahrzehnt) },
   { id: 'klassisch', name: 'Ällei spielä', text: 'Eis Grüüsch, vier Antwortä', art: 'wahl', gruppe: 'solo' },
   { id: 'frei', name: 'Freis Ratä', text: 'Losä, ratä, uufdeckä', art: 'offen', gruppe: 'solo', versteckt: true },
@@ -271,7 +271,7 @@ const MODI = [
 const zaehlt = m => m.gruppe === 'solo' && m.art === 'wahl';
 const GRUPPEN = {
   duell: { titel: 'Wer spielt?', wort: 'Spieler', von: 2, bis: 2 },
-  runde: { titel: 'Wer spielt?', wort: 'Spieler', von: 2, bis: 2, hinweis: 'Di erscht Person fangt aa und hebt s Handy.' },
+  runde: { titel: 'Wer spielt?', wort: 'Spieler', von: 2, bis: 6, hinweis: 'Di erscht Person fangt aa und hebt s Handy.' },
   teams: { titel: 'Weli Teams?', wort: 'Team', von: 2, bis: 6 },
   party: { titel: 'Wer ratet mit?', wort: 'Spieler', von: 2, bis: 8 }
 };
@@ -579,33 +579,35 @@ function zeigeFrage(spiel) {
 }
 
 /* ===== Losen und weitergeben =====
-   Ein Handy, zwei Personen: Wer es hält, sieht die Lösung. Wer richtig rät, bekommt es und stellt die nächste Frage. */
+   Ein Handy, zwei bis sechs Personen: Wer es hält, sieht die Lösung. Wer richtig rät, bekommt es und stellt die nächste Frage. */
 const rundeRahmen = (spiel, inhalt, tu) => zeige(`${leiste(spiel.modus.name, zurueckKnopf('Spiel beändä'))}${welle()}<div class="karte">
     <div class="reihe"><span>Frag ${spiel.nr + 1} vo ${spiel.fragen.length}</span></div>
     ${punkteText(spiel)}${inhalt}</div>`, { zurueck: () => { if (confirm('Spiel beändä?')) zeigeStart(); }, ...tu });
 
+const raterVon = spiel => spiel.namen.map((n, i) => i).filter(i => i !== spiel.fragt);
 /** Zwischenseite, damit beim Weitergeben niemand die nächste Lösung sieht. */
 function zeigeUebergabe(spiel) {
-  const wer = sicher(spiel.namen[spiel.fragt]), rater = sicher(spiel.namen[1 - spiel.fragt]);
+  const wer = sicher(spiel.namen[spiel.fragt]), rater = raterVon(spiel);
   rundeRahmen(spiel, `<h2 class="mitte">${wer} hebt s Handy</h2>
-    <p class="mitte leise">Uf de nächschtä Siitä staht d Lösig. ${rater} dörf nöd luegä!</p>
+    <p class="mitte leise">Uf de nächschtä Siitä staht d Lösig. ${rater.length === 1 ? `${sicher(spiel.namen[rater[0]])} dörf` : 'Di anderä dörfed'} nöd luegä!</p>
     <button class="knopf" data-tu="los">Ich bi ${wer}</button>`, { los: () => zeigeRunde(spiel) });
   lade(spiel, spiel.fragen[spiel.nr]).catch(() => {});
 }
 function zeigeRunde(spiel) {
-  const t = spiel.fragen[spiel.nr], rater = sicher(spiel.namen[1 - spiel.fragt]);
+  const t = spiel.fragen[spiel.nr], rater = raterVon(spiel), zuZweit = rater.length === 1, name = sicher(spiel.namen[rater[0]]);
   rundeRahmen(spiel, `<div class="geheim"><span class="leise">Nu für dich: d Lösig</span><b>${sicher(t.name)}</b></div>
     <button class="abspielen" data-tu="spielen" aria-label="Grüüsch abspielä" disabled>${symbol('spiel')}</button>
     <p class="mitte leise" id="stand"></p>
     <button class="knopf still" data-tu="nochmals" hidden>Nomal ladä</button>
     <button class="knopf text" data-tu="ueberspringen" hidden>Frag überspringä</button>
-    <h2 class="mitte">${rater}, was isch es?</h2>
-    <p class="mitte leise">Falsch? Eifach wiiter ratä.</p>
-    <button class="knopf" data-tu="richtig" disabled>Richtig!</button>
-    <button class="knopf still" data-tu="aufgeben" disabled>${rater} weisses nöd</button>`, {
+    <h2 class="mitte">${zuZweit ? `${name}, was isch es?` : 'Wer häts gwüsst?'}</h2>
+    <p class="mitte leise">Falsch? Eifach wieter ratä.</p>
+    ${zuZweit ? `<button class="knopf" data-tu="richtig" data-wer="${rater[0]}" disabled>Richtig!</button>`
+    : `<div class="wer">${rater.map(i => `<button class="knopf" data-tu="richtig" data-wer="${i}" disabled>${sicher(spiel.namen[i])}</button>`).join('')}</div>`}
+    <button class="knopf still" data-tu="aufgeben" disabled>${zuZweit ? `${name} weisses nöd` : 'Niemer weisses'}</button>`, {
     spielen: () => { $$('[data-tu=richtig], [data-tu=aufgeben]').forEach(k => { k.disabled = false; }); umschalten(); },
-    richtig: () => zeigeRundeLoesung(spiel, true),
-    aufgeben: () => zeigeRundeLoesung(spiel, false),
+    richtig: k => zeigeRundeLoesung(spiel, Number(k.dataset.wer)),
+    aufgeben: () => zeigeRundeLoesung(spiel, -1),
     nochmals: bereite,
     ueberspringen: () => {
       spiel.fragen.splice(spiel.nr, 1);
@@ -633,16 +635,16 @@ function zeigeRunde(spiel) {
   }
   bereite();
 }
-/** Auflösung für beide. Richtig geraten: Punkte, und das Handy wechselt. */
-function zeigeRundeLoesung(spiel, richtig) {
-  const t = spiel.fragen[spiel.nr], rater = 1 - spiel.fragt;
+/** Auflösung für alle. Wer richtig geraten hat, bekommt Punkte und das Handy (rater = -1: niemand). */
+function zeigeRundeLoesung(spiel, rater) {
+  const t = spiel.fragen[spiel.nr], richtig = rater >= 0;
   if (richtig) spiel.punkte[rater] += PUNKTE;
   merke.setze('gehoert', [...new Set([...merke.hole('gehoert', []), t.id])]);
   const letzte = spiel.nr + 1 >= spiel.fragen.length, name = sicher(spiel.namen[richtig ? rater : spiel.fragt]);
   rundeRahmen(spiel, `<h2 class="mitte">${richtig ? `Genau! +${PUNKTE} Pünkt für ${name}` : 'Schad!'}</h2>
     <div id="loesung"><h3>Das isch gsi: ${sicher(t.name)}</h3>${t.wissen ? `<p class="leise">${sicher(t.wissen)}</p>` : ''}${sternKnopf(t)}</div>
     <button class="knopf still" data-tu="spielen">Nomal losä</button>
-    ${letzte ? '' : `<p class="mitte">${richtig ? `Gib s Handy wiiter: ${name} stellt di nächschti Frag.` : `${name} stellt nomal e Frag.`}</p>`}
+    ${letzte ? '' : `<p class="mitte">${richtig ? `Gib s Handy wieter: ${name} stellt di nächschti Frag.` : `${name} stellt nomal e Frag.`}</p>`}
     <button class="knopf" data-tu="weiter">${letzte ? 'Zum Ergebnis' : 'Nächschti Frag'}</button>`, {
     stern: k => { sternSchalten(t); k.outerHTML = sternKnopf(t); },
     spielen: () => umschalten(),
@@ -928,7 +930,7 @@ function liveLoesung(l) {
     <div class="antworten">${st.antworten.map((a, i) => `<div class="antwort ${i === st.richtig ? 'richtig' : i === meine ? 'falsch' : ''}"><b>${'ABCD'[i]}</b><span>${sicher(a)}${wer(i) ? `<span class="staende wer-was">${wer(i)}</span>` : ''}</span><span>${i === st.richtig ? '✓' : ''}</span></div>`).join('')}</div>
     ${st.wissen ? `<p class="leise">${sicher(st.wissen)}</p>` : ''}
     ${liveRang(l)}
-    ${l.spiel ? `<button class="knopf still" data-tu="spielen">Nomal losä</button><button class="knopf" data-tu="weiter">${letzte ? 'Zum Ergebnis' : 'Nächschti Frag'}</button>` : `<p class="mitte leise">${sicher(leitung(l))} macht wiiter.</p>`}`, {
+    ${l.spiel ? `<button class="knopf still" data-tu="spielen">Nomal losä</button><button class="knopf" data-tu="weiter">${letzte ? 'Zum Ergebnis' : 'Nächschti Frag'}</button>` : `<p class="mitte leise">${sicher(leitung(l))} macht wieter.</p>`}`, {
     spielen: () => umschalten(),
     weiter: k => arbeite(k, 'Än Momänt …', async () => {
       if (letzte) return beendeRunde(l);
@@ -1071,7 +1073,7 @@ function zeigeFormular(t, fertig) {
         <label id="neueKategorie" hidden>Name vo de neuä Kategorie<input name="kategorieNeu" maxlength="40"></label>
         <label>Geeignet<select name="alter">${alter.map(a => `<option value="${a}" ${a === w.alter ? 'selected' : ''}>${a >= 18 ? 'nu Erwachseni' : alterText(a)}</option>`).join('')}</select></label>
         <details>
-          <summary>Wiiteri Aagabä</summary>
+          <summary>Wieteri Aagabä</summary>
           <label>Schwierigkeit<select name="stufe">${STUFEN.map((s, i) => `<option value="${i + 1}" ${i + 1 === w.stufe ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
           <label>Jahrzäht<select name="jahrzehnt"><option value="">keis</option>${JAHRZEHNTE.map(j => `<option value="${j}" ${j === w.jahrzehnt ? 'selected' : ''}>${zeitText(j)}</option>`).join('')}</select></label>
           <label class="haken"><input type="checkbox" name="schweiz" ${w.schweiz ? 'checked' : ''}>Typisch Schwiiz</label>
@@ -1272,7 +1274,7 @@ function zeigeKonto() {
     if (meine !== ansicht) return;
     $('#logins').innerHTML = r.logins.filter(l => l.name !== ich.name).map(l => `<div class="eintrag" style="flex-wrap:wrap"><span>${sicher(l.name)}${l.aktiv ? '' : ' <span class="leise">(gsperrt)</span>'}</span>
       <button class="knopf still klein" data-tu="neuesPasswort" data-name="${sicher(l.name)}">Passwort</button><button class="knopf still klein" data-tu="sperren" data-name="${sicher(l.name)}" data-aktiv="${l.aktiv ? 'ja' : ''}">${l.aktiv ? 'Sperrä' : 'Freigä'}</button></div>`).join('')
-      || '<p class="leise">No kei wiiteri Logins.</p>';
+      || '<p class="leise">No kei wieteri Logins.</p>';
   }
   if (ich.admin) {
     logins().catch(e => { if (meine === ansicht) $('#logins').innerHTML = `<p class="leise">${sicher(e.message)}</p>`; });
